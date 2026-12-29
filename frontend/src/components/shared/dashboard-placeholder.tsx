@@ -1,5 +1,6 @@
 import { Layers } from "lucide-react";
 
+import { RoleGuard } from "@/components/auth/role-guard";
 import {
   DashboardLayout,
   type PortalKey,
@@ -8,6 +9,7 @@ import { SystemStatusCard } from "@/components/shared/system-status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import type { UserRole } from "@/lib/api/auth";
 
 interface DashboardPlaceholderProps {
   portal: PortalKey;
@@ -31,43 +33,47 @@ export function DashboardPlaceholder({
     { label: "Security & Access", href: `/${portal}`, icon: "shield" as const, disabled: true },
   ];
 
+  const requiredRole = portal.toUpperCase() as UserRole;
+
   return (
-    <DashboardLayout
-      portal={portal}
-      portalLabel={portalLabel}
-      pageTitle={pageTitle}
-      navItems={navItems}
-    >
-      <div className="mx-auto max-w-6xl space-y-6">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {plannedModules.map((moduleName, index) => (
-            <Card key={moduleName}>
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between">
-                  <CardDescription className="font-mono text-xs">
-                    MOD-0{index + 1}
-                  </CardDescription>
-                  <Badge variant="outline">Phase 2+</Badge>
-                </div>
-                <CardTitle className="text-base">{moduleName}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xs text-muted-foreground">
-                  Reserved slot in the shared dashboard architecture. Not yet implemented.
-                </p>
-              </CardContent>
-            </Card>
-          ))}
+    <RoleGuard requiredRole={requiredRole}>
+      <DashboardLayout
+        portal={portal}
+        portalLabel={portalLabel}
+        pageTitle={pageTitle}
+        navItems={navItems}
+      >
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {plannedModules.map((moduleName, index) => (
+              <Card key={moduleName}>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between">
+                    <CardDescription className="font-mono text-xs">
+                      MOD-0{index + 1}
+                    </CardDescription>
+                    <Badge variant="outline">Phase 3+</Badge>
+                  </div>
+                  <CardTitle className="text-base">{moduleName}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-xs text-muted-foreground">
+                    Reserved slot in the shared dashboard architecture. Not yet implemented.
+                  </p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <EmptyState
+            icon={Layers}
+            title={`${portalLabel} Access Verified`}
+            description={description}
+          />
+
+          <SystemStatusCard />
         </div>
-
-        <EmptyState
-          icon={Layers}
-          title={`${portalLabel} Foundation Ready`}
-          description={description}
-        />
-
-        <SystemStatusCard />
-      </div>
-    </DashboardLayout>
+      </DashboardLayout>
+    </RoleGuard>
   );
 }

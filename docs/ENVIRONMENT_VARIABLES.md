@@ -18,19 +18,30 @@ Server-side only. Never exposed to the frontend bundle.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `APP_NAME` | `Acadly API` | Public service name returned in OpenAPI & health |
-| `APP_ENV` | `development` | One of `development`, `staging`, `production`, `test` |
-| `APP_DEBUG` | `false` | FastAPI debug flag (keep `false` outside local debugging) |
-| `APP_VERSION` | `0.1.0` | Semantic API version |
+| `APP_NAME` | `Acadly API` | Public service name |
+| `APP_ENV` | `development` | `development`, `staging`, `production`, or `test` |
+| `APP_DEBUG` | `false` | FastAPI debug flag (keep `false` in prod) |
+| `APP_VERSION` | `0.2.0` | Semantic API version |
 | `API_V1_PREFIX` | `/api/v1` | Prefix for v1 routes |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated explicit origins (`*` rejected in production) |
+| `FRONTEND_URL` | `http://localhost:3000` | Used for email verification and password reset links |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Explicit origins (`*` rejected in production) |
 | `DATABASE_URL` | *(empty)* | PostgreSQL SQLAlchemy URL (`postgresql+psycopg://...`) |
-| `DB_ECHO` | `false` | Log SQL statements (development only) |
-| `DB_POOL_SIZE` | `5` | SQLAlchemy connection pool size |
-| `DB_MAX_OVERFLOW` | `10` | Max overflow connections beyond pool size |
-| `AWS_REGION` | `us-east-1` | Target AWS region placeholder |
-| `AWS_S3_BUCKET` | *(empty)* | Future private S3 bucket name |
-| `AWS_KMS_KEY_ID` | *(empty)* | Future KMS key alias/ID |
-| `AWS_SECRETS_MANAGER_SECRET_NAME` | *(empty)* | Future Secrets Manager secret name |
-| `CLOUDWATCH_LOG_GROUP` | `/acadly/backend/dev` | Target CloudWatch log group label |
+| `JWT_SECRET_KEY` | *(empty)* | **Required ≥32 chars in production** for signing JWTs & OAuth state |
+| `JWT_ALGORITHM` | `HS256` | JWT signing algorithm |
+| `JWT_ISSUER` / `JWT_AUDIENCE` | `acadly-api` / `acadly-web` | JWT issuer/audience claims |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Short-lived access JWT TTL |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Rotating refresh token & session TTL |
+| `EMAIL_VERIFICATION_EXPIRE_HOURS` | `24` | Email verification token TTL |
+| `PASSWORD_RESET_EXPIRE_MINUTES` | `30` | Password reset token TTL |
+| `MAX_FAILED_LOGIN_ATTEMPTS` | `5` | Failed logins before temporary lockout |
+| `ACCOUNT_LOCKOUT_MINUTES` | `15` | Temporary lockout duration |
+| `COOKIE_SECURE` | *(auto)* | Defaults to `true` in staging/production, `false` locally |
+| `COOKIE_SAMESITE` | `lax` | Cookie `SameSite` policy |
+| `GOOGLE_CLIENT_ID` | *(empty)* | Google Cloud OAuth 2.0 client ID |
+| `GOOGLE_CLIENT_SECRET` | *(empty)* | Google Cloud OAuth 2.0 client secret |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:3000/auth/callback` | Registered OAuth redirect URI |
+| `EMAIL_PROVIDER` | `console` | `console` (dev/test only) or `smtp` (production) |
+| `EMAIL_FROM_ADDRESS` | `no-reply@acadly.local` | Sender address for auth emails |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_USE_TLS` | *(empty)* | SMTP provider settings |
+| `AWS_REGION` / `AWS_S3_BUCKET` / `AWS_KMS_KEY_ID` / `AWS_SECRETS_MANAGER_SECRET_NAME` / `CLOUDWATCH_LOG_GROUP` | placeholders | AWS deployment placeholders |

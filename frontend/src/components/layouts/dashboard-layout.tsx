@@ -2,10 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Bell,
   Briefcase,
   LayoutDashboard,
+  LogOut,
   Menu,
   Shield,
   User,
@@ -13,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 
+import { useAuth } from "@/components/providers/auth-provider";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
@@ -67,6 +70,13 @@ export function DashboardLayout({
   children,
 }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
+  const { user, logout } = useAuth();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    await logout();
+    router.replace("/login");
+  };
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-4">
@@ -214,7 +224,7 @@ export function DashboardLayout({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* User menu placeholder */}
+            {/* User menu */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="h-9 gap-2 px-2">
@@ -223,17 +233,28 @@ export function DashboardLayout({
                       <User className="h-3.5 w-3.5" aria-hidden="true" />
                     </AvatarFallback>
                   </Avatar>
-                  <span className="hidden text-sm font-medium sm:inline">Preview User</span>
+                  <span className="hidden text-sm font-medium sm:inline">
+                    {user?.full_name ?? "Account"}
+                  </span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuLabel>{portalLabel} Preview</DropdownMenuLabel>
+                <DropdownMenuLabel className="space-y-0.5">
+                  <p className="text-xs font-semibold text-foreground">
+                    {user?.full_name ?? portalLabel}
+                  </p>
+                  {user?.email ? (
+                    <p className="text-[11px] font-normal text-muted-foreground">{user.email}</p>
+                  ) : null}
+                </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                   <Link href="/">Return to Public Site</Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled>Account Settings (Phase 2+)</DropdownMenuItem>
-                <DropdownMenuItem disabled>Sign Out (Auth Not Active)</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void handleLogout()}>
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  Sign out
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

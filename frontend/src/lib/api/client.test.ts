@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { getHomePathForRoles } from "@/lib/api/auth";
 import { ApiClientError, apiRequest } from "@/lib/api/client";
 
 describe("apiRequest", () => {
@@ -7,8 +8,8 @@ describe("apiRequest", () => {
     vi.restoreAllMocks();
   });
 
-  it("returns parsed JSON on a successful response", async () => {
-    const mockPayload = { status: "ok", version: "0.1.0" };
+  it("returns parsed JSON on a successful response with credentials included", async () => {
+    const mockPayload = { status: "ok", version: "0.2.0" };
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -28,6 +29,7 @@ describe("apiRequest", () => {
       "http://localhost:8000/api/v1/health",
       expect.objectContaining({
         cache: "no-store",
+        credentials: "include",
       })
     );
   });
@@ -71,5 +73,12 @@ describe("apiRequest", () => {
     expect(caught).toBeInstanceOf(ApiClientError);
     expect((caught as ApiClientError).kind).toBe("network");
     expect((caught as ApiClientError).code).toBe("BACKEND_UNAVAILABLE");
+  });
+
+  it("maps roles to their respective portal paths", () => {
+    expect(getHomePathForRoles(["ADMIN"])).toBe("/admin");
+    expect(getHomePathForRoles(["VENDOR"])).toBe("/vendor");
+    expect(getHomePathForRoles(["CLIENT"])).toBe("/client");
+    expect(getHomePathForRoles([])).toBe("/auth/callback?onboarding=1");
   });
 });

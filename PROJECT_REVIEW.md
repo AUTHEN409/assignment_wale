@@ -124,3 +124,132 @@ Built the complete monorepo foundation for the **Youth-Focused Academic Services
 3. Replace `<AWS_ACCOUNT_ID>`, `<AWS_REGION>`, `<SECRET_NAME>`, and `<AMPLIFY_APP_DOMAIN>` placeholders in `infrastructure/ecs-task-definition.example.json` during cloud setup.
 4. Push repository to GitHub to trigger and verify `.github/workflows/ci.yml`.
 5. Decide whether to keep `Acadly` or update the brand placeholder in `frontend/src/config/site.ts` and `backend/app/core/config.py`.
+
+
+---
+
+## Phase 2 — Authentication & Authorization
+
+**Status:** Complete (awaiting explicit approval for Phase 3)
+**Date:** 2026-12-30
+
+### 1. Phase 2 Implementation Summary
+
+Implemented real, hardened authentication, session lifecycle, Google OAuth 2.0 integration, email verification, password reset, CSRF protection, rate limiting, brute-force lockout, audit logging, and strict backend-authoritative RBAC (`CLIENT`, `VENDOR`, `ADMIN`) across FastAPI and Next.js. No Phase 3 marketplace business modules were implemented.
+
+### 2. Architecture Decisions
+
+- **Cookie-based sessions + JWT + hashed opaque refresh tokens:** No tokens stored in `localStorage` or `sessionStorage`. Short-lived JWT access tokens (`acadly_access_token`, `HttpOnly`) pair with rotating opaque refresh tokens (`acadly_refresh_token`, `HttpOnly`, `Path=/api/v1/auth`) stored only as SHA-256 digests in the database.
+- **Double-submit CSRF protection:** State-changing cookie-authenticated endpoints enforce `X-CSRF-Token` matching `acadly_csrf_token` via constant-time comparison.
+- **Single PostgreSQL database with portable SQLAlchemy 2.0 `Uuid` types:** Models and Alembic migration `0001_phase2_auth_and_rbac.py` use PostgreSQL UUIDs natively while running deterministically on isolated in-memory SQLite during pytest.
+- **Backend RBAC as single source of truth:** Every protected route queries active session + authoritative DB roles (`require_roles(...)`). Frontend `RoleGuard` is supplementary.
+- **Extensible admin subroles:** `user_roles.admin_subrole` column is included for future staff tiers without building admin staff management in Phase 2.
+
+### 3. Authentication & OAuth Flows
+
+- **Email/Password Registration:** Validates strong passwords (10–128 chars, upper/lower/digit) and normalized unique email; restricts public role strictly to `CLIENT` or `VENDOR`; hashes password with Argon2id; issues single-use email verification token; creates session and cookies.
+- **Email/Password Login:** Enforces sliding-window rate limits (by IP and hashed email) and account lockout after failed attempts; returns safe generic errors.
+- **Refresh Token Rotation & Reuse Detection:** Rotating refresh tokens revoke the prior token and link `replaced_by_token_id`. Replaying a revoked token immediately revokes the entire session and token family, logs `refresh_token_reuse_detected`, clears cookies, and returns `401`.
+- **Google OAuth 2.0:** `/auth/oauth/google/start` creates signed `state` + `nonce` cookie and returns Google authorization URL (`503` if unconfigured — never faked). `/auth/oauth/google/callback` verifies `state`, exchanges code via `httpx`, and validates ID token signature, issuer, audience, expiration, and `nonce` via `google-auth`. New Google users must complete `/auth/oauth/onboarding` choosing strictly `CLIENT` or `VENDOR`.
+- **Email Verification & Password Reset:** Single-use expiring tokens stored as SHA-256 hashes; resend & forgot-password endpoints are rate-limited and enumeration-safe. Completing password reset revokes all active sessions.
+
+### 4. Role & Permission Design
+
+- Primary roles: `CLIENT`, `VENDOR`, `ADMIN`.
+- Public registration and OAuth onboarding strictly reject `ADMIN` (`422`).
+- Protected API routes: `GET /api/v1/client/me`, `GET /api/v1/vendor/me`, `GET /api/v1/admin/me`, and `PATCH /api/v1/admin/users/{user_id}/role` (`ADMIN` + CSRF; prevents self-demotion from `ADMIN`).
+- Frontend route protection: `RoleGuard` wraps `/client`, `/vendor`, and `/admin` — redirects unauthenticated users to `/login?next=<path>`, routes incomplete OAuth users to `/auth/callback?onboarding=1`, and shows `403 Access Denied` on cross-role access.
+
+### 5. Database Models & Alembic Migration
+
+- Migration: `backend/alembic/versions/0001_phase2_auth_and_rbac.py`
+- Tables (8): `users`, `user_roles`, `auth_sessions`, `refresh_tokens`, `email_verification_tokens`, `password_reset_tokens`, `oauth_accounts`, `auth_audit_events`.
+- All tables use UUID primary keys, UTC timestamps, proper foreign keys, unique constraints, and indexes.
+
+### 6. Security Measures Implemented
+
+- Argon2id password hashing (`argon2-cffi`).
+- SHA-256 hashed storage for refresh, email verification, and password reset tokens.
+- Short-lived JWT access tokens (`PyJWT`) with `iss`, `aud`, `iat`, `exp`, `jti`, `sid`, `type="access"`.
+- Refresh token rotation + family revocation on reuse detection.
+- Sliding-window rate limiting on register, login, forgot/reset password, and resend verification.
+- Account lockout on repeated failed logins.
+- HttpOnly, SameSite=Lax, environment-aware Secure cookies + double-submit CSRF protection.
+- CORS allowlist updated to include `X-CSRF-Token`.
+- Account enumeration protection on forgot-password and resend-verification.
+- Immutable sanitized `auth_audit_events` (no passwords, tokens, or secrets).
+- Zero secrets hardcoded; zero tokens stored in `localStorage`.
+
+### 7. Files Created / Updated in Phase 2
+
+- **Backend created:** `app/models/__init__.py`, `app/models/auth.py`, `alembic/versions/0001_phase2_auth_and_rbac.py`, `app/core/rate_limit.py`, `app/core/auth_crypto.py`, `app/schemas/auth.py`, `app/services/__init__.py`, `app/services/email.py`, `app/services/oauth.py`, `app/services/auth.py`, `app/api/deps.py`, `app/api/v1/endpoints/auth.py`, `app/api/v1/endpoints/portals.py`, `tests/test_auth_and_rbac.py`.
+- **Backend updated:** `requirements.txt`, `requirements-dev.txt`, `.env.example`, `alembic/env.py`, `app/core/config.py`, `app/api/v1/router.py`, `app/main.py`.
+- **Frontend created:** `src/lib/api/auth.ts`, `src/components/providers/auth-provider.tsx`, `src/components/auth/password-input.tsx`, `src/components/auth/google-signin-button.tsx`, `src/components/auth/role-guard.tsx`, `src/app/forgot-password/page.tsx`, `src/app/reset-password/page.tsx`, `src/app/verify-email/page.tsx`, `src/app/auth/callback/page.tsx`.
+- **Frontend updated:** `src/lib/api/client.ts`, `src/lib/api/client.test.ts`, `src/app/layout.tsx`, `src/app/login/page.tsx`, `src/app/register/page.tsx`, `src/components/layouts/auth-layout.tsx`, `src/components/layouts/dashboard-layout.tsx`, `src/components/shared/dashboard-placeholder.tsx`.
+- **Docs updated/created:** `docs/AUTHENTICATION_ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`, `docs/ENVIRONMENT_VARIABLES.md`, `README.md`, `PROJECT_REVIEW.md`.
+
+### 8. Dependencies Added / Updated
+
+- Backend runtime (`backend/requirements.txt`): `email-validator>=2.2.0,<3.0.0`, `argon2-cffi>=23.1.0,<26.0.0`, `PyJWT>=2.9.0,<3.0.0`, `google-auth>=2.35.0,<3.0.0`, `requests>=2.32.0,<3.0.0`, `httpx>=0.27.0,<1.0.0` (moved from dev).
+- Frontend: No new npm packages required.
+
+### 9. Commands Executed & Exact Test Results
+
+- **Backend (`backend/`):**
+  - `python -m compileall -q app alembic`: **PASS** (exit `0`)
+  - `ruff check app tests alembic`: **PASS** (`All checks passed!`)
+  - `pytest`: **PASS** (`20 passed, 1 warning in 4.09s`)
+    - Covered: register, duplicate email, weak password / bad email / `ADMIN` block, login, wrong password, account lockout, email verification (single-use + expired), password reset (session revocation + expired), refresh token rotation + reuse detection, logout + CSRF + session revocation, expired access JWT rejection, Google OAuth state validation + onboarding + `ADMIN` block, RBAC cross-role isolation + admin role update + self-demotion block, plus Phase 1 config/health/security tests.
+- **Frontend (`frontend/`):**
+  - `npm run typecheck` (`tsc --noEmit`): **PASS** (exit `0`)
+  - `npm run lint` (`next lint`): **PASS** (`✔ No ESLint warnings or errors`)
+  - `npm run test` (`vitest run`): **PASS** (`1 passed (1)`, `4 passed (4)` in `1.53s`)
+  - `npm run build` (`next build`): **PASS** (`Next.js 15.5.31`, `Compiled successfully in 10.3s`, `13/13` static pages generated)
+
+### 10. Known Limitations & Remaining Manual Configuration
+
+- **External services NOT yet configured/verified live:**
+  1. **PostgreSQL migrations:** No live PostgreSQL server is installed locally. Set `DATABASE_URL` in `backend/.env` and run `alembic upgrade head`.
+  2. **Google OAuth 2.0:** Create an OAuth 2.0 Web Client ID in Google Cloud Console, register `http://localhost:3000/auth/callback` (and production domain) as authorized redirect URIs, and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` in `backend/.env`.
+  3. **Email Provider:** Configure `EMAIL_PROVIDER=smtp` plus `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `EMAIL_FROM_ADDRESS` for live email delivery (`console` mode is safe for local dev/test only and fails closed in production).
+  4. **Production JWT secret:** Generate a strong ≥32-char `JWT_SECRET_KEY` via AWS Secrets Manager / environment variable before deploying to staging/production.
+  5. **Distributed rate limiting:** Current rate limiter is in-memory per process; back with Redis or AWS WAF when scaling horizontally across multiple ECS Fargate tasks.
+  6. **Initial Admin bootstrap:** Admin accounts cannot be registered publicly; seed the first admin user via a controlled CLI/DB operation.
+  7. **Browser E2E tests:** Live interactive browser tests covering full cookie-authenticated flows, OAuth redirects, and theme switching are still pending.
+
+
+### 11. Phase 2 Security Audit Remediation (All 8 Findings)
+
+**Date:** 2026-12-30
+**Database migrations:** No schema changes or new migrations required (`0001_phase2_auth_and_rbac.py` remains untouched and compatible).
+
+| # | Severity | Finding | Status | Remediation Summary |
+| --- | --- | --- | --- | --- |
+| 1 | High | Unverified Google OAuth email account linking | **FIXED** | Enforced `claims.get("email_verified") is True` in `backend/app/services/oauth.py` and `identity.email_verified is True` in `upsert_google_oauth_user()` (`backend/app/services/auth.py`). Logs `oauth_google_unverified_email` and returns `403`. |
+| 2 | Medium | Missing row-level locking on refresh rotation | **FIXED** | Added `.with_for_update()` to `RefreshToken` query in `rotate_refresh_token()` (`backend/app/services/auth.py`). Compiled dialect test verifies `SELECT ... FOR UPDATE` on PostgreSQL. Live PostgreSQL concurrency contention test not executed locally (no PG server). |
+| 3 | Medium | Incomplete auth audit events | **FIXED** | Added `record_audit_event()` for `user_logout`, `session_revoked`, and `oauth_google_failed` (reasons: `missing_state_cookie`, `invalid_state_cookie`, `state_mismatch`, `token_verification_failed`, `oauth_not_configured`) in `backend/app/api/v1/endpoints/auth.py`. |
+| 4 | Low | React StrictMode double-callback risk | **FIXED** | Added `claimOAuthCallbackAttempt()` ref guard keyed by `${code}:${state}` in `frontend/src/lib/oauth/callback-guard.ts` and wired it into `frontend/src/app/auth/callback/page.tsx`. |
+| 5 | Low | Cookie clearing attributes & discarded OAuth cookie header on error | **FIXED** | Updated `clear_auth_cookies()` and added `clear_oauth_state_cookie()` in `backend/app/api/deps.py` with matching `secure`, `samesite`, `httponly`, `path`, and `domain`. Added `_oauth_error_response()` returning `JSONResponse` with cookie deletion header on failed callbacks. |
+| 6 | Low | Missing rate limits on `verify-email` & `oauth/google/callback` | **FIXED** | Added configurable IP-based rate limits in `backend/app/core/config.py` and applied them to `POST /auth/verify-email` and `POST /auth/oauth/google/callback`. |
+| 7 | Low | Older unused verification/reset tokens remained valid | **FIXED** | `_create_verification_token()` and `request_password_reset()` in `backend/app/services/auth.py` now mark all prior unused tokens (`used_at IS NULL`) for that user as used before issuing a new token. |
+| 8 | Low | Single-process in-memory rate limiter | **DOCUMENTED** | Documented in `docs/SECURITY.md` that production multi-task ECS Fargate deployments require a distributed limiter (Redis or AWS WAF). No Redis infra added in Phase 2. |
+
+#### Remediation Files Changed
+- **Backend modified:** `app/core/config.py`, `app/services/oauth.py`, `app/services/auth.py`, `app/api/deps.py`, `app/api/v1/endpoints/auth.py`, `tests/test_auth_and_rbac.py`.
+- **Frontend created:** `src/lib/oauth/callback-guard.ts`, `src/lib/oauth/callback-guard.test.ts`.
+- **Frontend modified:** `src/app/auth/callback/page.tsx`.
+- **Docs modified:** `docs/SECURITY.md`, `PROJECT_REVIEW.md`.
+
+#### Exact Post-Remediation Test Results
+- `python -m compileall -q app alembic`: **PASS** (exit `0`)
+- `ruff check app tests alembic`: **PASS** (`All checks passed!`)
+- `pytest`: **PASS** (`30 passed, 1 warning in 5.67s`)
+- `npm run typecheck`: **PASS** (exit `0`)
+- `npm run lint`: **PASS** (`✔ No ESLint warnings or errors`)
+- `npm run test`: **PASS** (`2 passed (2)`, `6 passed (6)`)
+- `npm run build`: **PASS** (`Next.js 15.5.31`, `Compiled successfully in 5.2s`, `13/13` static pages generated)
+
+#### Tests Not Executed & Why
+- Live PostgreSQL `SELECT ... FOR UPDATE` concurrent rotation stress test and `alembic upgrade head` / `downgrade -1` — no PostgreSQL server or Docker runtime is installed locally.
+- Live Google OAuth callback round-trip against Google Cloud Console — requires production/dev OAuth client credentials.
+- Live browser E2E tests (Playwright) — not configured in Phase 2.

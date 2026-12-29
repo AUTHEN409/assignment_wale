@@ -1,0 +1,35 @@
+# Database Schema Documentation (Phase 2)
+
+**Primary Database:** Single PostgreSQL database managed via SQLAlchemy 2.x and Alembic.
+**Initial Migration:** `backend/alembic/versions/0001_phase2_auth_and_rbac.py`
+
+## Tables
+
+| Table | Purpose | Key Constraints & Indexes |
+| --- | --- | --- |
+| `users` | Core account identity, Argon2id hash, verification, onboarding, lockout state | UUID PK, unique normalized `email` (`ix_users_email`), UTC timestamps |
+| `user_roles` | Role assignments (`CLIENT`, `VENDOR`, `ADMIN`) + nullable `admin_subrole` | UUID PK, FK `users.id` (CASCADE), unique `(user_id, role)`, index on `role` |
+| `auth_sessions` | Server-side login sessions with revocation metadata | UUID PK, FK `users.id` (CASCADE), index on `user_id`, `expires_at` |
+| `refresh_tokens` | SHA-256 hashed refresh tokens with rotation family tracking | UUID PK, FK `auth_sessions.id`, FK `users.id`, unique `token_hash`, index on `family_id` |
+| `email_verification_tokens` | Single-use expiring email verification tokens (SHA-256 hashed) | UUID PK, FK `users.id`, unique `token_hash`, index on `expires_at` |
+| `password_reset_tokens` | Single-use expiring password reset tokens (SHA-256 hashed) | UUID PK, FK `users.id`, unique `token_hash`, index on `expires_at` |
+| `oauth_accounts` | Linked external OAuth identities (e.g., Google `sub`) | UUID PK, FK `users.id`, unique `(provider, provider_subject)` |
+| `auth_audit_events` | Immutable sanitized auth/RBAC audit log (no secrets/tokens) | UUID PK, nullable FK `users.id` (SET NULL), indexes on `user_id`, `event_type`, `created_at` |
+
+## Applying Migrations to PostgreSQL
+
+```powershell
+cd backend
+# Ensure DATABASE_URL is set in backend/.env:
+# DATABASE_URL=postgresql+psycopg://<user>:<password>@<host>:5432/<db_name>
+alembic upgrade head
+```
+
+To verify migration status or roll back one revision:
+
+```powershell
+alembic current
+alembic downgrade -1
+```
+
+> **Note:** Automated tests run the exact same SQLAlchemy metadata against an isolated in-memory SQLite database because no live PostgreSQL instance is installed in this local environment.

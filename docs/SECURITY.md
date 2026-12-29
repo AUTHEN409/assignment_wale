@@ -18,8 +18,8 @@
 
 ## Deferred Security Controls (Future Phases)
 
-- Authentication, MFA, password hashing (Argon2id/bcrypt), JWT/session rotation, and RBAC
-- Rate limiting and brute-force protection
-- Database row-level / query-level authorization checks
+- **Distributed Rate Limiting (Production Requirement):** The Phase 2 in-memory `SlidingWindowRateLimiter` (`backend/app/core/rate_limit.py`) is suitable only for local development and single-worker deployments. It is **not shared** across multiple ECS Fargate tasks or workers. Production horizontal scaling requires a distributed backend such as **Redis** or **AWS WAF** rate-based rules.
+- MFA and WebAuthn/passkeys
+- Database row-level / query-level authorization checks for marketplace entities
 - Signed S3 upload/download URLs with KMS encryption and MIME/size validation
 - AWS WAF, VPC private subnets, RDS encryption at rest, and Secrets Manager rotation

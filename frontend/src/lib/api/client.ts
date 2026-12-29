@@ -1,8 +1,4 @@
-export type ApiErrorKind =
-  | "network"
-  | "timeout"
-  | "http"
-  | "parse";
+export type ApiErrorKind = "network" | "timeout" | "http" | "parse";
 
 export interface ApiErrorPayload {
   error_code?: string;
@@ -39,18 +35,46 @@ export interface RequestOptions extends Omit<RequestInit, "headers"> {
 }
 
 const DEFAULT_TIMEOUT_MS = 6000;
+const CSRF_COOKIE_NAME = "acadly_csrf_token";
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** Read a non-HttpOnly cookie safely on the client (used strictly for CSRF double-submit). */
+export function getCookieValue(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`));
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}
 
 /**
  * Centralized typed HTTP client for communicating with the FastAPI backend.
- * Normalizes network errors, timeouts, and backend error envelopes.
+ * Uses HttpOnly cookie credentials (never localStorage) and attaches X-CSRF-Token on mutations.
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const baseUrl = (options.baseUrl ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1").replace(
-    /\/+$/,
-    ""
-  );
+  const baseUrl = (
+    options.baseUrl ??
+    process.env.NEXT_PUBLIC_API_BASE_URL ??
+    "http://localhost:8000/api/v1"
+  ).replace(/\/+$/, "");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${baseUrl}${normalizedPath}`;
+
+  const method = (options.method ?? "GET").toUpperCase();
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...options.headers,
+  };
+
+  if (options.body && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  if (UNSAFE_METHODS.has(method) && !headers["X-CSRF-Token"]) {
+    const csrf = getCookieValue(CSRF_COOKIE_NAME);
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
+  }
 
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -60,10 +84,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     response = await fetch(url, {
       ...options,
-      headers: {
-        Accept: "application/json",
-        ...options.headers,
-      },
+      method,
+      headers,
+      credentials: options.credentials ?? "include",
       signal: options.signal ?? controller.signal,
       cache: options.cache ?? "no-store",
     });

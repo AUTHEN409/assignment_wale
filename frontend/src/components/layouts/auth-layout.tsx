@@ -22,7 +22,7 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
             <span className="h-3 w-3 rounded-full bg-accent" aria-hidden="true" />
             <span className="text-lg font-extrabold tracking-tight">Acadly</span>
           </span>
-          <Badge variant="lime">Phase 1</Badge>
+          <Badge variant="lime">Phase 2</Badge>
         </div>
 
         <div className="space-y-5">
@@ -32,14 +32,14 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
             <span className="text-accent">Engineered for trust.</span>
           </h2>
           <p className="max-w-sm text-sm leading-relaxed text-slate-300">
-            This authentication layout is a Phase 1 UI placeholder. Real credential handling,
-            JWT/session management, and RBAC are scheduled for a later approved phase.
+            Authentication uses Argon2id password hashing, HttpOnly rotating sessions, CSRF
+            protection, and strict backend role enforcement.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 rounded-lg border border-navy-700 bg-navy-800/80 p-4 text-xs text-slate-300">
           <ShieldCheck className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-          <span>No fake authentication is active. Forms are intentionally read-only previews.</span>
+          <span>Tokens are never stored in browser localStorage.</span>
         </div>
       </aside>
 

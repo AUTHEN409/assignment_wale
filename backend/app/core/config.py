@@ -7,6 +7,7 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AppEnvironment = Literal["development", "staging", "production", "test"]
+EmailProvider = Literal["console", "smtp"]
 
 
 class Settings(BaseSettings):
@@ -23,9 +24,13 @@ class Settings(BaseSettings):
     app_name: str = Field(default="Acadly API", description="Public API display name")
     app_env: AppEnvironment = Field(default="development", description="Runtime environment")
     app_debug: bool = Field(default=False, description="Enable debug mode (never true in prod)")
-    app_version: str = Field(default="0.1.0", description="Semantic API version")
+    app_version: str = Field(default="0.2.0", description="Semantic API version")
     api_v1_prefix: str = Field(default="/api/v1", description="Base prefix for API v1 routes")
     log_level: str = Field(default="INFO", description="Root logging level")
+    frontend_url: str = Field(
+        default="http://localhost:3000",
+        description="Public frontend base URL for email and OAuth links",
+    )
 
     # Security / CORS
     cors_allowed_origins: str = Field(
@@ -33,7 +38,7 @@ class Settings(BaseSettings):
         description="Comma-separated explicit CORS origin allowlist",
     )
 
-    # Database (single PostgreSQL database; schema introduced in Phase 2)
+    # Database (single PostgreSQL database)
     database_url: str | None = Field(
         default=None,
         description="PostgreSQL SQLAlchemy connection URL",
@@ -41,6 +46,62 @@ class Settings(BaseSettings):
     db_echo: bool = Field(default=False, description="Log SQL statements")
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=10, ge=0, le=50)
+
+    # JWT & Session Security
+    # In production, JWT_SECRET_KEY MUST be provided via environment / Secrets Manager.
+    jwt_secret_key: str | None = Field(
+        default=None,
+        description="Secret key for signing JWT access tokens and OAuth state cookies",
+    )
+    jwt_algorithm: str = Field(default="HS256")
+    jwt_issuer: str = Field(default="acadly-api")
+    jwt_audience: str = Field(default="acadly-web")
+    access_token_expire_minutes: int = Field(default=15, ge=1, le=120)
+    refresh_token_expire_days: int = Field(default=7, ge=1, le=60)
+    email_verification_expire_hours: int = Field(default=24, ge=1, le=168)
+    password_reset_expire_minutes: int = Field(default=30, ge=5, le=240)
+    max_failed_login_attempts: int = Field(default=5, ge=3, le=20)
+    account_lockout_minutes: int = Field(default=15, ge=1, le=120)
+
+    # Cookies
+    cookie_domain: str | None = Field(default=None)
+    cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax")
+    cookie_secure: bool | None = Field(
+        default=None,
+        description="Defaults to True in production/staging and False in local dev/test",
+    )
+    access_cookie_name: str = Field(default="acadly_access_token")
+    refresh_cookie_name: str = Field(default="acadly_refresh_token")
+    csrf_cookie_name: str = Field(default="acadly_csrf_token")
+    oauth_state_cookie_name: str = Field(default="acadly_oauth_state")
+
+    # Rate Limiting
+    rate_limit_login_max: int = Field(default=5, ge=1)
+    rate_limit_login_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_register_max: int = Field(default=5, ge=1)
+    rate_limit_register_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_password_reset_max: int = Field(default=5, ge=1)
+    rate_limit_password_reset_window_seconds: int = Field(default=300, ge=1)
+    rate_limit_resend_verification_max: int = Field(default=3, ge=1)
+    rate_limit_resend_verification_window_seconds: int = Field(default=300, ge=1)
+    rate_limit_verify_email_max: int = Field(default=10, ge=1)
+    rate_limit_verify_email_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_oauth_callback_max: int = Field(default=10, ge=1)
+    rate_limit_oauth_callback_window_seconds: int = Field(default=60, ge=1)
+
+    # Google OAuth 2.0 (never hardcode real credentials)
+    google_client_id: str | None = Field(default=None)
+    google_client_secret: str | None = Field(default=None)
+    google_redirect_uri: str | None = Field(default=None)
+
+    # Email Provider (console for dev/test; smtp for production)
+    email_provider: EmailProvider = Field(default="console")
+    email_from_address: str = Field(default="no-reply@acadly.local")
+    smtp_host: str | None = Field(default=None)
+    smtp_port: int = Field(default=587)
+    smtp_username: str | None = Field(default=None)
+    smtp_password: str | None = Field(default=None)
+    smtp_use_tls: bool = Field(default=True)
 
     # AWS placeholders (configured in deployment environments)
     aws_region: str = Field(default="us-east-1")
@@ -80,6 +141,18 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
+
+    @property
+    def resolved_cookie_secure(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.app_env in {"production", "staging"}
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(
+            self.google_client_id and self.google_client_secret and self.google_redirect_uri
+        )
 
     @property
     def database_configured(self) -> bool:
