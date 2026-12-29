@@ -1,8 +1,8 @@
 """Security middleware and HTTP security header helpers."""
 
+import logging
 import time
 import uuid
-import logging
 from collections.abc import Awaitable, Callable
 
 from fastapi import Request, Response
@@ -32,29 +32,29 @@ class RequestContextAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
 
         try:
             response = await call_next(request)
-        finally:
             duration_ms = round((time.perf_counter() - start) * 1000, 2)
-            request_id_ctx.reset(token)
 
-        response.headers["X-Request-ID"] = request_id
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+            response.headers["X-Request-ID"] = request_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
 
-        if self.is_production:
-            response.headers["Strict-Transport-Security"] = (
-                "max-age=63072000; includeSubDomains; preload"
+            if self.is_production:
+                response.headers["Strict-Transport-Security"] = (
+                    "max-age=63072000; includeSubDomains; preload"
+                )
+
+            logger.info(
+                "http_request",
+                extra={
+                    "event": "http_request",
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status_code": response.status_code,
+                    "duration_ms": duration_ms,
+                },
             )
-
-        logger.info(
-            "http_request",
-            extra={
-                "event": "http_request",
-                "method": request.method,
-                "path": request.url.path,
-                "status_code": response.status_code,
-                "duration_ms": duration_ms,
-            },
-        )
-        return response
+            return response
+        finally:
+            request_id_ctx.reset(token)

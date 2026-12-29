@@ -1,6 +1,7 @@
 """Health check endpoint."""
 
 from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
@@ -16,7 +17,7 @@ router = APIRouter(tags=["Health"])
     summary="Service health check",
     description="Returns safe service availability and configuration status without secrets.",
 )
-def get_health(settings: Settings = Depends(get_settings)) -> HealthResponse:
+def get_health(settings: Annotated[Settings, Depends(get_settings)]) -> HealthResponse:
     """Return a safe health status payload for monitoring and frontend integration."""
     db_configured = settings.database_configured
     return HealthResponse(
