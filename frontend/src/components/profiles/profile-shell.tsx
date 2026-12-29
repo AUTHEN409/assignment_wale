@@ -1,0 +1,50 @@
+"use client";
+
+import * as React from "react";
+import { usePathname } from "next/navigation";
+
+import { RoleGuard } from "@/components/auth/role-guard";
+import { DashboardLayout, type PortalKey } from "@/components/layouts/dashboard-layout";
+import type { UserRole } from "@/lib/api/auth";
+
+interface ProfileShellProps {
+  portal: PortalKey;
+  pageTitle: string;
+  children: React.ReactNode;
+}
+
+export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps) {
+  const pathname = usePathname();
+  const requiredRole = portal.toUpperCase() as UserRole;
+
+  const navItems =
+    portal === "client"
+      ? [
+          { label: "Overview", href: "/client", icon: "dashboard" as const, active: pathname === "/client" },
+          { label: "My Profile", href: "/client/profile", icon: "users" as const, active: pathname === "/client/profile" },
+          { label: "Edit Profile", href: "/client/profile/edit", icon: "orders" as const, active: pathname === "/client/profile/edit" },
+        ]
+      : [
+          { label: "Overview", href: "/vendor", icon: "dashboard" as const, active: pathname === "/vendor" },
+          { label: "Vendor Profile", href: "/vendor/profile", icon: "users" as const, active: pathname === "/vendor/profile" },
+          { label: "Edit Details", href: "/vendor/profile/edit", icon: "orders" as const, active: pathname === "/vendor/profile/edit" },
+          { label: "Education", href: "/vendor/profile/education", icon: "orders" as const, active: pathname === "/vendor/profile/education" },
+          { label: "Portfolio", href: "/vendor/profile/portfolio", icon: "orders" as const, active: pathname === "/vendor/profile/portfolio" },
+          { label: "Work Samples", href: "/vendor/profile/samples", icon: "orders" as const, active: pathname === "/vendor/profile/samples" },
+          { label: "Availability", href: "/vendor/profile/availability", icon: "orders" as const, active: pathname === "/vendor/profile/availability" },
+          { label: "Verification", href: "/vendor/profile/verification", icon: "shield" as const, active: pathname === "/vendor/profile/verification" },
+        ];
+
+  return (
+    <RoleGuard requiredRole={requiredRole}>
+      <DashboardLayout
+        portal={portal}
+        portalLabel={portal === "client" ? "Client Portal" : "Vendor Portal"}
+        pageTitle={pageTitle}
+        navItems={navItems}
+      >
+        <div className="mx-auto max-w-5xl space-y-6">{children}</div>
+      </DashboardLayout>
+    </RoleGuard>
+  );
+}

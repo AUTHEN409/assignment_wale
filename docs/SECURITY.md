@@ -23,3 +23,14 @@
 - Database row-level / query-level authorization checks for marketplace entities
 - Signed S3 upload/download URLs with KMS encryption and MIME/size validation
 - AWS WAF, VPC private subnets, RDS encryption at rest, and Secrets Manager rotation
+
+
+---
+
+## Phase 3 Security Controls
+
+- **Strict Role & Ownership Enforcement:** `CLIENT` cannot access `/vendor/profile*`; `VENDOR` cannot access `/client/profile*`; all education/portfolio/sample/media routes check `vendor_profile_id` or `owner_user_id` to prevent IDOR.
+- **Anti-Mass-Assignment:** `status`, `verified_at`, `suspended_at`, `rejection_reason`, `user_id`, and `completion_percentage` are excluded from client/vendor Pydantic input schemas.
+- **Upload Hardening:** Extension + MIME allowlist, magic-byte validation, configurable size limits, sanitized filenames, UUID storage keys, path-traversal guard, rate limiting, and `X-Content-Type-Options: nosniff` on downloads.
+- **Private Media Access:** `PRIVATE` files return `403` to any user other than the owner or `ADMIN`.
+- **Verification Governance:** Only `ADMIN` can approve, reject (mandatory reason), or suspend (mandatory reason); all transitions are recorded in `vendor_verification_logs`; suspended vendors are blocked from profile edits and resubmissions (`403`).

@@ -26,12 +26,27 @@ export function DashboardPlaceholder({
   description,
   plannedModules,
 }: DashboardPlaceholderProps) {
-  const navItems = [
-    { label: "Overview", href: `/${portal}`, icon: "dashboard" as const, active: true },
-    { label: "Requests / Orders", href: `/${portal}`, icon: "orders" as const, disabled: true },
-    { label: "Users / Profiles", href: `/${portal}`, icon: "users" as const, disabled: true },
-    { label: "Security & Access", href: `/${portal}`, icon: "shield" as const, disabled: true },
-  ];
+  const navItems =
+    portal === "client"
+      ? [
+          { label: "Overview", href: "/client", icon: "dashboard" as const, active: true },
+          { label: "My Profile", href: "/client/profile", icon: "users" as const },
+          { label: "Edit Profile", href: "/client/profile/edit", icon: "orders" as const },
+          { label: "Security & Access", href: "/client", icon: "shield" as const, disabled: true },
+        ]
+      : portal === "vendor"
+        ? [
+            { label: "Overview", href: "/vendor", icon: "dashboard" as const, active: true },
+            { label: "Vendor Profile", href: "/vendor/profile", icon: "users" as const },
+            { label: "Edit Details", href: "/vendor/profile/edit", icon: "orders" as const },
+            { label: "Verification", href: "/vendor/profile/verification", icon: "shield" as const },
+          ]
+        : [
+            { label: "Overview", href: `/${portal}`, icon: "dashboard" as const, active: true },
+            { label: "Requests / Orders", href: `/${portal}`, icon: "orders" as const, disabled: true },
+            { label: "Users / Profiles", href: `/${portal}`, icon: "users" as const, disabled: true },
+            { label: "Security & Access", href: `/${portal}`, icon: "shield" as const, disabled: true },
+          ];
 
   const requiredRole = portal.toUpperCase() as UserRole;
 

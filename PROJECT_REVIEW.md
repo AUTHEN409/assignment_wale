@@ -253,3 +253,72 @@ Implemented real, hardened authentication, session lifecycle, Google OAuth 2.0 i
 - Live PostgreSQL `SELECT ... FOR UPDATE` concurrent rotation stress test and `alembic upgrade head` / `downgrade -1` — no PostgreSQL server or Docker runtime is installed locally.
 - Live Google OAuth callback round-trip against Google Cloud Console — requires production/dev OAuth client credentials.
 - Live browser E2E tests (Playwright) — not configured in Phase 2.
+
+
+---
+
+## Phase 3 — Client & Vendor Profile Management
+
+**Status:** Complete (awaiting explicit approval for Phase 4)
+**Date:** 2026-12-30
+
+### 1. Implementation Summary
+
+Implemented privacy-safe **Client Profiles**, comprehensive **Vendor Profiles** (identity, education, experience, subjects, languages, work preferences, portfolio, handwriting/digital samples, availability), a **pluggable Media Storage Abstraction**, a **backend-driven Profile Completion Engine**, and an **Admin-controlled Vendor Verification Workflow** with full audit history. No Phase 4 marketplace discovery, search, or hiring features were implemented.
+
+### 2. Modules Completed
+
+- Module 1: Client Profile Management (private fields, CRUD, photo upload/replace/remove, completion)
+- Module 2: Vendor Profile Management (identity, education CRUD, experience, configurable subjects, languages + proficiency, work preferences, portfolio CRUD, handwriting/digital samples CRUD, availability)
+- Module 3: Profile Image & File Management (`StorageBackend` protocol, `LocalStorageBackend` ready to swap for S3, MIME/extension/magic-byte validation, size limits, UUID keys, path-traversal protection, owner/ADMIN private retrieval)
+- Module 4: Profile Verification Workflow (submit/resubmit, admin paginated queue, approve, reject with mandatory reason, suspend with mandatory reason, immutable `vendor_verification_logs` audit trail)
+- Module 5: Backend REST APIs (`/api/v1/client/profile*`, `/api/v1/vendor/profile*`, `/api/v1/media*`, `/api/v1/admin/vendor-verifications*`)
+- Module 6: Responsive Frontend Profile Routes (2 client routes + 7 vendor routes reusing Phase 1 design system, dark/light themes, `RoleGuard`, skeletons, empty states, toasts)
+- Module 7: Backend-Driven Profile Completion Engine (5 client criteria, 10 vendor criteria; never auto-verifies)
+- Module 8: Security & Authorization (strict role isolation, IDOR checks, anti-mass-assignment, suspended vendor restrictions, upload rate limiting)
+- Module 9: Automated Tests (Phase 1 + Phase 2 + Phase 3 regressions)
+- Module 10: Documentation (`PROFILE_ARCHITECTURE.md`, `API_DOCUMENTATION.md`, `DATABASE_SCHEMA.md`, `SECURITY.md`, `backend/.env.example`, `README.md`, `PROJECT_REVIEW.md`)
+
+### 3. Files Created / Modified
+
+- **Backend created:** `app/models/profile.py`, `alembic/versions/0002_phase3_profiles_media_verification.py`, `app/services/storage.py`, `app/services/profile_completion.py`, `app/services/profiles.py`, `app/schemas/profile.py`, `app/api/v1/endpoints/media.py`, `app/api/v1/endpoints/client_profile.py`, `app/api/v1/endpoints/vendor_profile.py`, `app/api/v1/endpoints/admin_verifications.py`, `tests/test_phase3_profiles.py`.
+- **Backend modified:** `requirements.txt` (added `python-multipart>=0.0.12,<1.0.0`), `app/core/config.py`, `app/models/__init__.py`, `app/api/v1/router.py`, `.env.example`.
+- **Frontend created:** `src/lib/api/profiles.ts`, `src/lib/api/profiles.test.ts`, `src/components/profiles/{completion-card,status-badge,profile-shell}.tsx`, `src/app/client/profile/{page,edit/page}.tsx`, `src/app/vendor/profile/{page,edit/page,education/page,portfolio/page,samples/page,availability/page,verification/page}.tsx`.
+- **Frontend modified:** `src/lib/api/client.ts` (FormData header handling), `src/components/shared/dashboard-placeholder.tsx` (profile navigation links).
+- **Docs created/modified:** `docs/PROFILE_ARCHITECTURE.md`, `docs/API_DOCUMENTATION.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `README.md`, `PROJECT_REVIEW.md`.
+
+### 4. Database Tables & Migration
+
+- Migration: `backend/alembic/versions/0002_phase3_profiles_media_verification.py` (revises `0001_phase2_auth_and_rbac`, fully reversible `downgrade()`).
+- Tables (9): `media_files`, `client_profiles`, `vendor_profiles`, `vendor_educations`, `vendor_subjects`, `vendor_languages`, `vendor_portfolio_items`, `vendor_samples`, `vendor_verification_logs`.
+- All raw file bytes remain external to PostgreSQL; only metadata and storage keys are persisted.
+
+### 5. Exact Test Results (Phase 1 + Phase 2 + Phase 3)
+
+- **Backend (`backend/`):**
+  - `python -m compileall -q app alembic`: **PASS** (exit `0`)
+  - `ruff check app tests alembic`: **PASS** (`All checks passed!`)
+  - `pytest`: **PASS** (`33 passed, 1 warning in 8.38s`)
+    - Warning: `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.`
+- **Frontend (`frontend/`):**
+  - `npm run typecheck` (`tsc --noEmit`): **PASS** (exit `0`)
+  - `npm run lint` (`next lint`): **PASS** (`✔ No ESLint warnings or errors`)
+  - `npm run test` (`vitest run`): **PASS** (`3 passed (3)`, `8 passed (8)` in `1.26s`)
+  - `npm run build` (`next build`): **PASS** (`Next.js 15.5.31`, `Compiled successfully in 7.7s`, `22/22` static pages generated)
+
+### 6. Security Audit Highlights
+
+- Secret/storage/XSS scan across `backend/app` and `frontend/src`: **0 unsafe usages found.**
+- Role isolation verified: `CLIENT` ↔ `VENDOR` cross-access returns `403`.
+- IDOR protection verified: users cannot read/delete others' private media or modify others' education/portfolio/sample records.
+- Anti-mass-assignment verified: vendor sending `status: "VERIFIED"` on profile creation is ignored (`INCOMPLETE` assigned by backend).
+- Upload validation verified: `.exe` rejected, spoofed PNG magic bytes rejected, valid PNG/PDF accepted with `X-Content-Type-Options: nosniff`.
+- Admin verification verified: non-admin blocked (`403`), mandatory rejection/suspension reasons enforced, full immutable audit trail recorded, suspended vendors blocked (`403`) from edits & resubmissions.
+
+### 7. Known Limitations & Remaining Manual Configuration
+
+- **Live PostgreSQL migrations:** `alembic upgrade head` (including `0002_phase3_profiles_media`) has not been executed locally (no PostgreSQL server installed).
+- **AWS S3 backend:** `STORAGE_BACKEND=s3` returns `503` until implemented with real bucket, IAM task role, KMS key, and presigned URLs in a deployment phase.
+- **Browser E2E tests:** Interactive Playwright/RTL tests for multipart uploads, confirmations, and theme toggles are still pending.
+- **Admin UI:** Backend verification APIs are complete; a full admin staff dashboard is intentionally deferred per scope.
+- **Remember:** Do not commit `backend/storage_uploads/` if local uploads are tested manually (add to `.gitignore` if needed).

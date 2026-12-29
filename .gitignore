@@ -46,6 +46,7 @@ secrets/
 *.sqlite
 *.sqlite3
 pgdata/
+backend/storage_uploads/
 
 # Logs
 logs/

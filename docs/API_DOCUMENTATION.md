@@ -1,0 +1,50 @@
+# Acadly REST API Documentation (`/api/v1`)
+
+Interactive OpenAPI docs are available in non-production environments at `/docs` and `/redoc`.
+
+## Health & System
+- `GET /api/v1/health` — Safe service availability and DB configuration indicator.
+
+## Authentication & RBAC (Phase 2)
+- `POST /api/v1/auth/register` — Register `CLIENT` or `VENDOR` (`ADMIN` rejected).
+- `POST /api/v1/auth/login` — Email/password login (rate-limited + lockout).
+- `POST /api/v1/auth/refresh` — Rotate refresh token (CSRF required; reuse revokes family).
+- `POST /api/v1/auth/logout` — Revoke current session & clear cookies (CSRF required).
+- `GET /api/v1/auth/me` — Authenticated user profile & authoritative roles.
+- `GET /api/v1/auth/sessions` / `DELETE /api/v1/auth/sessions/{session_id}` — Session management.
+- `POST /api/v1/auth/verify-email` / `POST /api/v1/auth/resend-verification` — Email verification.
+- `POST /api/v1/auth/forgot-password` / `POST /api/v1/auth/reset-password` — Password reset.
+- `GET /api/v1/auth/oauth/google/start` / `POST /api/v1/auth/oauth/google/callback` / `POST /api/v1/auth/oauth/onboarding` — Google OAuth 2.0 + role onboarding.
+- `GET /api/v1/client/me`, `GET /api/v1/vendor/me`, `GET /api/v1/admin/me` — Role portal checks.
+- `PATCH /api/v1/admin/users/{user_id}/role` — Admin-only role assignment (CSRF required).
+
+## Client Profile (Phase 3 — `CLIENT` only)
+- `GET /api/v1/client/profile` — View own private profile.
+- `POST /api/v1/client/profile` — Create client profile (`409` if duplicate).
+- `PATCH /api/v1/client/profile` — Update own profile.
+- `GET /api/v1/client/profile/completion` — Backend-calculated completion breakdown.
+- `POST /api/v1/client/profile/photo` / `DELETE /api/v1/client/profile/photo` — Manage profile photo.
+
+## Vendor Profile (Phase 3 — `VENDOR` only)
+- `GET /api/v1/vendor/profile`, `POST /api/v1/vendor/profile`, `PATCH /api/v1/vendor/profile`
+- `GET /api/v1/vendor/profile/completion`
+- `POST /api/v1/vendor/profile/photo`, `DELETE /api/v1/vendor/profile/photo`
+- `POST /api/v1/vendor/profile/submit-verification`, `GET /api/v1/vendor/profile/verification-status`
+- `GET|POST /api/v1/vendor/profile/education`, `PATCH|DELETE /api/v1/vendor/profile/education/{education_id}`
+- `GET|PUT /api/v1/vendor/profile/subjects`
+- `GET|PUT /api/v1/vendor/profile/languages`
+- `GET|POST /api/v1/vendor/profile/portfolio`, `PATCH|DELETE /api/v1/vendor/profile/portfolio/{item_id}`
+- `GET|POST /api/v1/vendor/profile/samples`, `DELETE /api/v1/vendor/profile/samples/{sample_id}`
+- `GET|PUT /api/v1/vendor/profile/availability`
+
+## Media (Phase 3 — Authenticated)
+- `POST /api/v1/media/upload` — Multipart upload (`file`, `purpose`, `visibility`; rate-limited + CSRF).
+- `GET /api/v1/media/{media_id}/content` — Owner/ADMIN access for `PRIVATE` files (`X-Content-Type-Options: nosniff`).
+- `DELETE /api/v1/media/{media_id}` — Owner only; detaches references and deletes stored object.
+
+## Admin Vendor Verifications (Phase 3 — `ADMIN` only)
+- `GET /api/v1/admin/vendor-verifications?status=&page=1&page_size=20`
+- `GET /api/v1/admin/vendor-verifications/{vendor_id}`
+- `POST /api/v1/admin/vendor-verifications/{vendor_id}/approve`
+- `POST /api/v1/admin/vendor-verifications/{vendor_id}/reject` *(mandatory `reason`)*
+- `POST /api/v1/admin/vendor-verifications/{vendor_id}/suspend` *(mandatory `reason`)*

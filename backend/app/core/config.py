@@ -88,6 +88,16 @@ class Settings(BaseSettings):
     rate_limit_verify_email_window_seconds: int = Field(default=60, ge=1)
     rate_limit_oauth_callback_max: int = Field(default=10, ge=1)
     rate_limit_oauth_callback_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_media_upload_max: int = Field(default=20, ge=1)
+    rate_limit_media_upload_window_seconds: int = Field(default=300, ge=1)
+    rate_limit_verification_submit_max: int = Field(default=5, ge=1)
+    rate_limit_verification_submit_window_seconds: int = Field(default=300, ge=1)
+
+    # Media Storage (local dev backend; replaceable with AWS S3)
+    storage_backend: Literal["local", "s3"] = Field(default="local")
+    storage_local_root: str = Field(default="./storage_uploads")
+    max_profile_photo_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    max_document_file_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
 
     # Google OAuth 2.0 (never hardcode real credentials)
     google_client_id: str | None = Field(default=None)

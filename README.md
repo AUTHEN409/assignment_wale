@@ -1,7 +1,7 @@
 # Acadly — Youth-Focused Academic Services Marketplace
 
-> **Current Stage:** Phase 2 — Authentication & Authorization
-> Marketplace business modules (listings, orders, payments, messaging) belong to Phase 3+ and are **not implemented yet**.
+> **Current Stage:** Phase 3 — Client & Vendor Profile Management
+> Marketplace search, writer discovery, hiring, orders, payments, and messaging belong to Phase 4+ and are **not implemented yet**.
 
 ## Monorepo Structure
 
@@ -52,6 +52,8 @@ npm run dev
 
 ## Documentation
 
+- [Profile Architecture](docs/PROFILE_ARCHITECTURE.md)
+- [REST API Documentation](docs/API_DOCUMENTATION.md)
 - [Authentication Architecture](docs/AUTHENTICATION_ARCHITECTURE.md)
 - [Database Schema](docs/DATABASE_SCHEMA.md)
 - [Development Guide](docs/DEVELOPMENT_GUIDE.md)

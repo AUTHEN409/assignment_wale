@@ -33,3 +33,20 @@ alembic downgrade -1
 ```
 
 > **Note:** Automated tests run the exact same SQLAlchemy metadata against an isolated in-memory SQLite database because no live PostgreSQL instance is installed in this local environment.
+
+
+## Phase 3 Tables (`0002_phase3_profiles_media_verification.py`)
+
+Revises: `0001_phase2_auth_and_rbac`
+
+| Table | Purpose | Key Constraints & Indexes |
+| --- | --- | --- |
+| `media_files` | Uploaded file metadata & external storage key (no bytes in DB) | UUID PK, FK `users.id`, unique `storage_key`, indexes on `owner_user_id`, `purpose` |
+| `client_profiles` | Private client profile (1:1 with `users`) | UUID PK, unique FK `users.id`, nullable FK `media_files.id` |
+| `vendor_profiles` | Vendor identity, experience, preferences, availability, verification status | UUID PK, unique FK `users.id`, nullable FK `media_files.id`, index on `status` |
+| `vendor_educations` | Vendor academic qualifications | UUID PK, FK `vendor_profiles.id` (CASCADE) |
+| `vendor_subjects` | Configurable subject expertise tags | UUID PK, FK `vendor_profiles.id`, unique `(vendor_profile_id, subject)` |
+| `vendor_languages` | Languages & proficiency levels | UUID PK, FK `vendor_profiles.id`, unique `(vendor_profile_id, language)` |
+| `vendor_portfolio_items` | Portfolio entries linked to media metadata | UUID PK, FK `vendor_profiles.id`, nullable FK `media_files.id` |
+| `vendor_samples` | Handwriting / digital work samples | UUID PK, FK `vendor_profiles.id`, nullable FK `media_files.id` |
+| `vendor_verification_logs` | Immutable audit trail for verification actions | UUID PK, FK `vendor_profiles.id`, nullable FK `users.id`, indexes on `vendor_profile_id`, `reviewer_user_id`, `created_at` |
