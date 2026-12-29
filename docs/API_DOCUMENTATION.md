@@ -48,3 +48,14 @@ Interactive OpenAPI docs are available in non-production environments at `/docs`
 - `POST /api/v1/admin/vendor-verifications/{vendor_id}/approve`
 - `POST /api/v1/admin/vendor-verifications/{vendor_id}/reject` *(mandatory `reason`)*
 - `POST /api/v1/admin/vendor-verifications/{vendor_id}/suspend` *(mandatory `reason`)*
+
+
+## Public Writer Marketplace (Phase 4)
+- `GET /api/v1/writers` — Search, filter, sort, and paginate publicly discoverable writers (rate-limited).
+- `GET /api/v1/writers/filters` — Return available filter options from discoverable writers + defaults.
+- `GET /api/v1/writers/{vendor_id}` — Detailed public writer profile respecting visibility settings (`404` if hidden/suspended/missing).
+- `GET /api/v1/writers/media/{media_id}` — Serve `PUBLIC` media attached to a discoverable non-suspended vendor (`404` otherwise).
+
+## Vendor Visibility Settings (Phase 4 — `VENDOR` only)
+- `GET /api/v1/vendor/profile/visibility` — Fetch public visibility toggle, section flags, and portfolio/sample visibilities.
+- `PUT /api/v1/vendor/profile/visibility` — Update visibility settings & per-item overrides (CSRF required; ownership verified; cannot modify verification status).

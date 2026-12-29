@@ -50,3 +50,13 @@ Revises: `0001_phase2_auth_and_rbac`
 | `vendor_portfolio_items` | Portfolio entries linked to media metadata | UUID PK, FK `vendor_profiles.id`, nullable FK `media_files.id` |
 | `vendor_samples` | Handwriting / digital work samples | UUID PK, FK `vendor_profiles.id`, nullable FK `media_files.id` |
 | `vendor_verification_logs` | Immutable audit trail for verification actions | UUID PK, FK `vendor_profiles.id`, nullable FK `users.id`, indexes on `vendor_profile_id`, `reviewer_user_id`, `created_at` |
+
+
+## Phase 4 Migration (`0003_phase4_marketplace_visibility.py`)
+
+Revises: `0002_phase3_profiles_media`
+
+- Added `vendor_profiles.is_publicly_visible` (`Boolean`, default `true`).
+- Added `vendor_profiles.public_sections` (`JSON`, default all 9 sections `true`).
+- Added composite index `ix_vendor_profiles_public_discovery (is_publicly_visible, status, is_available)`.
+- Added indexes `ix_vendor_subjects_subject` and `ix_vendor_languages_language`.

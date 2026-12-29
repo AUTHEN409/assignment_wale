@@ -92,6 +92,8 @@ class Settings(BaseSettings):
     rate_limit_media_upload_window_seconds: int = Field(default=300, ge=1)
     rate_limit_verification_submit_max: int = Field(default=5, ge=1)
     rate_limit_verification_submit_window_seconds: int = Field(default=300, ge=1)
+    rate_limit_public_discovery_max: int = Field(default=60, ge=1)
+    rate_limit_public_discovery_window_seconds: int = Field(default=60, ge=1)
 
     # Media Storage (local dev backend; replaceable with AWS S3)
     storage_backend: Literal["local", "s3"] = Field(default="local")

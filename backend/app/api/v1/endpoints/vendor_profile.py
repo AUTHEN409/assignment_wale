@@ -15,6 +15,7 @@ from app.core.rate_limit import rate_limiter
 from app.db.session import get_db
 from app.models.auth import RoleName
 from app.models.profile import (
+    DEFAULT_PUBLIC_SECTIONS,
     MediaFile,
     MediaPurpose,
     VendorEducation,
@@ -49,6 +50,7 @@ from app.schemas.profile import (
     VendorVerificationLogResponse,
     VendorVerificationStatusResponse,
 )
+from app.schemas.writers import VendorVisibilityResponse, VendorVisibilityUpdate
 from app.services.profiles import (
     ensure_vendor_not_suspended,
     get_owned_media_or_404,
@@ -689,3 +691,96 @@ def update_availability(
         timezone=profile.timezone,
         max_workload_preference=profile.max_workload_preference,
     )
+
+
+# ---------------------------------------------------------------------------
+# Marketplace Visibility Settings
+# ---------------------------------------------------------------------------
+def _build_visibility_response(profile: VendorProfile) -> VendorVisibilityResponse:
+    sections = dict(DEFAULT_PUBLIC_SECTIONS)
+    if isinstance(profile.public_sections, dict):
+        for key in DEFAULT_PUBLIC_SECTIONS:
+            if key in profile.public_sections:
+                sections[key] = bool(profile.public_sections[key])
+    return VendorVisibilityResponse(
+        is_publicly_visible=profile.is_publicly_visible,
+        public_sections=sections,
+        portfolio_items=[
+            {"id": str(item.id), "title": item.title, "visibility": item.visibility}
+            for item in profile.portfolio_items
+        ],
+        samples=[
+            {
+                "id": str(sample.id),
+                "title": sample.title,
+                "sample_type": sample.sample_type,
+                "visibility": sample.visibility,
+            }
+            for sample in profile.samples
+        ],
+    )
+
+
+@router.get("/visibility", response_model=VendorVisibilityResponse)
+def get_visibility_settings(
+    ctx: VendorAuth, db: Annotated[Session, Depends(get_db)]
+) -> VendorVisibilityResponse:
+    profile = get_vendor_profile_or_404(db, ctx.user.id)
+    return _build_visibility_response(profile)
+
+
+@router.put(
+    "/visibility",
+    response_model=VendorVisibilityResponse,
+    dependencies=[Depends(verify_csrf_token)],
+)
+def update_visibility_settings(
+    payload: VendorVisibilityUpdate,
+    ctx: VendorAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> VendorVisibilityResponse:
+    profile = get_vendor_profile_or_404(db, ctx.user.id)
+    ensure_vendor_not_suspended(profile)
+
+    if payload.is_publicly_visible is not None:
+        profile.is_publicly_visible = payload.is_publicly_visible
+
+    if payload.public_sections is not None:
+        merged = dict(DEFAULT_PUBLIC_SECTIONS)
+        if isinstance(profile.public_sections, dict):
+            for key in DEFAULT_PUBLIC_SECTIONS:
+                if key in profile.public_sections:
+                    merged[key] = bool(profile.public_sections[key])
+        for key, value in payload.public_sections.items():
+            if key in DEFAULT_PUBLIC_SECTIONS:
+                merged[key] = bool(value)
+        profile.public_sections = merged
+
+    # Enforce strict ownership on per-item portfolio & sample visibility overrides.
+    for override in payload.portfolio_visibility:
+        item = db.get(VendorPortfolioItem, override.id)
+        if item is None or item.vendor_profile_id != profile.id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Portfolio item not found."
+            )
+        item.visibility = override.visibility
+        if item.media_file_id is not None:
+            media = db.get(MediaFile, item.media_file_id)
+            if media is not None and media.owner_user_id == ctx.user.id:
+                media.visibility = override.visibility
+
+    for override in payload.sample_visibility:
+        sample = db.get(VendorSample, override.id)
+        if sample is None or sample.vendor_profile_id != profile.id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Sample not found."
+            )
+        sample.visibility = override.visibility
+        if sample.media_file_id is not None:
+            media = db.get(MediaFile, sample.media_file_id)
+            if media is not None and media.owner_user_id == ctx.user.id:
+                media.visibility = override.visibility
+
+    db.commit()
+    db.refresh(profile)
+    return _build_visibility_response(profile)

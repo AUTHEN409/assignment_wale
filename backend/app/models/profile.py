@@ -143,11 +143,36 @@ class ClientProfile(Base):
     )
 
 
+DEFAULT_PUBLIC_SECTIONS: dict[str, bool] = {
+    "about": True,
+    "education": True,
+    "experience": True,
+    "subjects": True,
+    "languages": True,
+    "work_preferences": True,
+    "portfolio": True,
+    "samples": True,
+    "availability": True,
+}
+
+
+def default_public_sections() -> dict[str, bool]:
+    return dict(DEFAULT_PUBLIC_SECTIONS)
+
+
 class VendorProfile(Base):
     """Professional profile record for a VENDOR user (1:1 with users)."""
 
     __tablename__ = "vendor_profiles"
-    __table_args__ = (Index("ix_vendor_profiles_status", "status"),)
+    __table_args__ = (
+        Index("ix_vendor_profiles_status", "status"),
+        Index(
+            "ix_vendor_profiles_public_discovery",
+            "is_publicly_visible",
+            "status",
+            "is_available",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -195,6 +220,12 @@ class VendorProfile(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # Marketplace visibility (controlled by owning vendor; NEVER controls verification status)
+    is_publicly_visible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    public_sections: Mapped[dict[str, bool]] = mapped_column(
+        JSON, default=default_public_sections, nullable=False
+    )
 
     # Completion (calculated exclusively by backend)
     completion_percentage: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -268,7 +299,7 @@ class VendorSubject(Base):
         index=True,
         nullable=False,
     )
-    subject: Mapped[str] = mapped_column(String(100), nullable=False)
+    subject: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     category: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
@@ -293,7 +324,7 @@ class VendorLanguage(Base):
         index=True,
         nullable=False,
     )
-    language: Mapped[str] = mapped_column(String(64), nullable=False)
+    language: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     proficiency: Mapped[str] = mapped_column(
         String(32), default=LanguageProficiency.FLUENT.value, nullable=False
     )

@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     media,
     portals,
     vendor_profile,
+    writers,
 )
 
 api_v1_router = APIRouter()
@@ -20,3 +21,4 @@ api_v1_router.include_router(media.router)
 api_v1_router.include_router(client_profile.router)
 api_v1_router.include_router(vendor_profile.router)
 api_v1_router.include_router(admin_verifications.router)
+api_v1_router.include_router(writers.router)

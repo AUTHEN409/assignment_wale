@@ -322,3 +322,67 @@ Implemented privacy-safe **Client Profiles**, comprehensive **Vendor Profiles** 
 - **Browser E2E tests:** Interactive Playwright/RTL tests for multipart uploads, confirmations, and theme toggles are still pending.
 - **Admin UI:** Backend verification APIs are complete; a full admin staff dashboard is intentionally deferred per scope.
 - **Remember:** Do not commit `backend/storage_uploads/` if local uploads are tested manually (add to `.gitignore` if needed).
+
+
+---
+
+## Phase 4 — Writer Marketplace & Discovery
+
+**Status:** Complete (awaiting explicit approval for Phase 5)
+**Date:** 2026-12-30
+
+### 1. Implementation Summary
+
+Built the public writer discovery marketplace (`/writers`), detailed public writer profile pages (`/writers/[vendor_id]`), vendor marketplace visibility settings (`/vendor/profile/visibility`), rate-limited public discovery APIs with search/filters/sorting/pagination, and strict public/private data separation. No Phase 5 pricing engine, ratings, reviews, hiring, or payment features were implemented.
+
+### 2. Files Created / Modified
+
+- **Backend created:** `alembic/versions/0003_phase4_marketplace_visibility.py`, `app/schemas/writers.py`, `app/api/v1/endpoints/writers.py`, `tests/test_phase4_marketplace.py`.
+- **Backend modified:** `app/core/config.py`, `app/models/profile.py`, `app/api/v1/endpoints/vendor_profile.py`, `app/api/v1/router.py`.
+- **Frontend created:** `src/lib/api/writers.ts`, `src/lib/api/writers.test.ts`, `src/components/writers/writer-card.tsx`, `src/app/writers/page.tsx`, `src/app/writers/[vendor_id]/page.tsx`, `src/app/vendor/profile/visibility/page.tsx`.
+- **Frontend modified:** `src/components/layouts/public-layout.tsx`, `src/components/profiles/profile-shell.tsx`.
+- **Docs created/modified:** `docs/MARKETPLACE_ARCHITECTURE.md`, `docs/API_DOCUMENTATION.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `README.md`, `PROJECT_REVIEW.md`.
+
+### 3. Database Changes & Migration
+
+- Migration: `backend/alembic/versions/0003_phase4_marketplace_visibility.py` (revises `0002_phase3_profiles_media`, fully reversible `downgrade()`).
+- Added `vendor_profiles.is_publicly_visible` (`Boolean`, default `true`) and `vendor_profiles.public_sections` (`JSON`, all 9 sections default `true`).
+- Added indexes: `ix_vendor_profiles_public_discovery (is_publicly_visible, status, is_available)`, `ix_vendor_subjects_subject`, `ix_vendor_languages_language`.
+
+### 4. API Endpoints Added
+
+- `GET /api/v1/writers` (search, multi-filter, sort with deterministic `id.asc()` tie-breaker, pagination `page_size <= 48`, rate-limited)
+- `GET /api/v1/writers/filters`
+- `GET /api/v1/writers/{vendor_id}`
+- `GET /api/v1/writers/media/{media_id}` (`PUBLIC` media for discoverable non-suspended vendors only)
+- `GET /api/v1/vendor/profile/visibility` (`VENDOR` only)
+- `PUT /api/v1/vendor/profile/visibility` (`VENDOR` + CSRF + ownership checks; syncs attached media visibility)
+
+### 5. Search, Filter & Security Highlights
+
+- Case-insensitive partial search across name, headline, bio, experience, subjects, languages, and education (`qualification`, `degree_course`, `field_of_study`).
+- Combined filters: `subject`, `language`, `work_type`, `min_experience`, `max_experience`, `availability`, `verified`, `qualification`, `degree_course` (no fake prices or ratings).
+- `selectinload()` avoids N+1 queries.
+- Strict public schemas omit `user_id`, email, phone, rejection notes, and audit logs.
+- Hidden (`is_publicly_visible=False`) and `SUSPENDED` vendors excluded from discovery and return `404` on detail and public media endpoints.
+- IP rate limiting enforced (`429` verified in pytest).
+
+### 6. Exact Test Results (Phase 1–4)
+
+- **Backend (`backend/`):**
+  - `python -m compileall -q app alembic`: **PASS** (exit `0`)
+  - `ruff check app tests alembic`: **PASS** (`All checks passed!`)
+  - `pytest`: **PASS** (`36 passed, 1 warning in 15.45s`)
+    - Warning: `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.`
+- **Frontend (`frontend/`):**
+  - `npm run typecheck` (`tsc --noEmit`): **PASS** (exit `0`)
+  - `npm run lint` (`next lint`): **PASS** (`✔ No ESLint warnings or errors`)
+  - `npm run test` (`vitest run`): **PASS** (`4 passed (4)`, `10 passed (10)` in `2.21s`)
+  - `npm run build`: **PASS** (`Next.js 15.5.31`, `Compiled successfully in 8.9s`, `24/24` static pages generated + dynamic `/writers/[vendor_id]`)
+
+### 7. Known Limitations & Pending Manual Steps
+
+- **Live PostgreSQL migrations:** `alembic upgrade head` (including `0003_phase4_marketplace`) has not been executed locally (no PostgreSQL server installed).
+- **AWS S3 media serving:** Local storage backend is active for dev/test; S3 presigned URLs belong to cloud deployment setup.
+- **Browser E2E tests:** Interactive Playwright/RTL tests for search/filter URL sync, mobile filter drawer, and visibility toggling are still pending.
+- **Full-text search scaling:** Uses portable SQL `ILIKE` + indexed `EXISTS` subqueries; PostgreSQL `tsvector`/GIN full-text indexes can be added when catalog size warrants it.

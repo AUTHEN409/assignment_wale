@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 
 const navLinks = [
   { href: "/", label: "Overview" },
+  { href: "/writers", label: "Find Writers" },
   { href: "/client", label: "Client Portal" },
   { href: "/vendor", label: "Vendor Portal" },
   { href: "/admin", label: "Admin Portal" },

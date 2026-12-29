@@ -32,6 +32,7 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
           { label: "Portfolio", href: "/vendor/profile/portfolio", icon: "orders" as const, active: pathname === "/vendor/profile/portfolio" },
           { label: "Work Samples", href: "/vendor/profile/samples", icon: "orders" as const, active: pathname === "/vendor/profile/samples" },
           { label: "Availability", href: "/vendor/profile/availability", icon: "orders" as const, active: pathname === "/vendor/profile/availability" },
+          { label: "Visibility", href: "/vendor/profile/visibility", icon: "orders" as const, active: pathname === "/vendor/profile/visibility" },
           { label: "Verification", href: "/vendor/profile/verification", icon: "shield" as const, active: pathname === "/vendor/profile/verification" },
         ];
 

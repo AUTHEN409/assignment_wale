@@ -34,3 +34,14 @@
 - **Upload Hardening:** Extension + MIME allowlist, magic-byte validation, configurable size limits, sanitized filenames, UUID storage keys, path-traversal guard, rate limiting, and `X-Content-Type-Options: nosniff` on downloads.
 - **Private Media Access:** `PRIVATE` files return `403` to any user other than the owner or `ADMIN`.
 - **Verification Governance:** Only `ADMIN` can approve, reject (mandatory reason), or suspend (mandatory reason); all transitions are recorded in `vendor_verification_logs`; suspended vendors are blocked from profile edits and resubmissions (`403`).
+
+
+---
+
+## Phase 4 Security Controls
+
+- **Public/Private Schema Separation:** Public writer responses never expose `user_id`, email, phone, rejection notes, or verification audit logs.
+- **Discovery Exclusion:** Hidden (`is_publicly_visible=False`) and `SUSPENDED` vendors are strictly excluded from listing, detail, and public media endpoints (`404`).
+- **Public Media Guard:** `GET /api/v1/writers/media/{media_id}` rejects `PRIVATE` files, soft-deleted files, and files owned by hidden/suspended vendors (`404`), serving valid files with `X-Content-Type-Options: nosniff`.
+- **Visibility Governance:** Only owning `VENDOR` can update `/vendor/profile/visibility` (CSRF + ownership checks on every item override); verification status remains strictly `ADMIN`-controlled.
+- **Abuse Protection:** Public discovery endpoints enforce IP rate limiting (`RATE_LIMIT_PUBLIC_DISCOVERY_MAX`, default `60/60s`) and strict pagination bounds (`page_size <= 48`).
