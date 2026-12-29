@@ -1,0 +1,73 @@
+import { Layers } from "lucide-react";
+
+import {
+  DashboardLayout,
+  type PortalKey,
+} from "@/components/layouts/dashboard-layout";
+import { SystemStatusCard } from "@/components/shared/system-status";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+
+interface DashboardPlaceholderProps {
+  portal: PortalKey;
+  portalLabel: string;
+  pageTitle: string;
+  description: string;
+  plannedModules: string[];
+}
+
+export function DashboardPlaceholder({
+  portal,
+  portalLabel,
+  pageTitle,
+  description,
+  plannedModules,
+}: DashboardPlaceholderProps) {
+  const navItems = [
+    { label: "Overview", href: `/${portal}`, icon: "dashboard" as const, active: true },
+    { label: "Requests / Orders", href: `/${portal}`, icon: "orders" as const, disabled: true },
+    { label: "Users / Profiles", href: `/${portal}`, icon: "users" as const, disabled: true },
+    { label: "Security & Access", href: `/${portal}`, icon: "shield" as const, disabled: true },
+  ];
+
+  return (
+    <DashboardLayout
+      portal={portal}
+      portalLabel={portalLabel}
+      pageTitle={pageTitle}
+      navItems={navItems}
+    >
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {plannedModules.map((moduleName, index) => (
+            <Card key={moduleName}>
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between">
+                  <CardDescription className="font-mono text-xs">
+                    MOD-0{index + 1}
+                  </CardDescription>
+                  <Badge variant="outline">Phase 2+</Badge>
+                </div>
+                <CardTitle className="text-base">{moduleName}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-xs text-muted-foreground">
+                  Reserved slot in the shared dashboard architecture. Not yet implemented.
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+
+        <EmptyState
+          icon={Layers}
+          title={`${portalLabel} Foundation Ready`}
+          description={description}
+        />
+
+        <SystemStatusCard />
+      </div>
+    </DashboardLayout>
+  );
+}

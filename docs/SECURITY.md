@@ -1,0 +1,25 @@
+# Security Baseline (Phase 1)
+
+## Implemented Controls
+
+1. **Environment-Only Configuration:** All backend and frontend settings load from environment variables. No hardcoded passwords, tokens, keys, or database credentials exist in the codebase.
+2. **Secret Isolation:** Backend secrets stay strictly in `backend/`. Frontend exposes only `NEXT_PUBLIC_*` non-secret URLs and app labels.
+3. **Strict CORS Allowlist:** FastAPI `CORSMiddleware` accepts explicit origins from `CORS_ALLOWED_ORIGINS`. Wildcard (`*`) is explicitly rejected when `APP_ENV=production`.
+4. **Defensive HTTP Headers:**
+   - Backend middleware attaches `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and `Strict-Transport-Security` (in production).
+   - Frontend `next.config.ts` applies `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and sets `poweredByHeader: false`.
+5. **Safe Error Handling:** Global FastAPI exception handlers return a standardized `ErrorResponse` JSON envelope with `request_id` without leaking stack traces, exception class names, or internal secrets.
+6. **Input Validation:** Pydantic v2 validates all configuration and API payloads.
+7. **Health Endpoint Hygiene:** `GET /api/v1/health` returns only safe availability metadata and a boolean/status indicator for DB configuration — never `DATABASE_URL` or credentials.
+8. **OpenAPI Lockdown in Production:** `/docs`, `/redoc`, and `/openapi.json` are automatically disabled when `APP_ENV=production`.
+9. **Container Hardening:** `backend/Dockerfile` uses a multi-stage build and runs as non-root user `appuser` (UID `10001`).
+10. **No Fake Authentication:** `/login` and `/register` are clearly labeled UI-only placeholders with disabled submit actions. Real authentication, password hashing, session/JWT handling, and RBAC will be implemented cleanly in a dedicated future phase.
+11. **Git Hygiene:** `.gitignore` excludes `.env*`, private keys, virtualenvs, `node_modules`, build outputs, caches, and local databases.
+
+## Deferred Security Controls (Future Phases)
+
+- Authentication, MFA, password hashing (Argon2id/bcrypt), JWT/session rotation, and RBAC
+- Rate limiting and brute-force protection
+- Database row-level / query-level authorization checks
+- Signed S3 upload/download URLs with KMS encryption and MIME/size validation
+- AWS WAF, VPC private subnets, RDS encryption at rest, and Secrets Manager rotation

@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Light Theme — Crisp, high-contrast academic workspace */
+  :root {
+    --background: 220 33% 98%;
+    --foreground: 226 48% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 226 48% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 226 48% 10%;
+
+    /* Electric Purple primary */
+    --primary: 262 83% 58%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Deep Navy-tinted secondary surface */
+    --secondary: 224 30% 93%;
+    --secondary-foreground: 226 48% 12%;
+
+    /* Lime Accent */
+    --accent: 83 78% 55%;
+    --accent-foreground: 226 48% 10%;
+
+    --muted: 224 25% 94%;
+    --muted-foreground: 224 18% 42%;
+
+    --destructive: 0 78% 55%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 224 22% 88%;
+    --input: 224 22% 85%;
+    --ring: 262 83% 58%;
+
+    --radius: 0.75rem;
+  }
+
+  /* Dark Theme — Deep Navy + Electric Purple + Lime Accent */
+  .dark {
+    --background: 226 49% 8%;
+    --foreground: 220 30% 96%;
+
+    --card: 225 47% 11%;
+    --card-foreground: 220 30% 96%;
+
+    --popover: 225 47% 12%;
+    --popover-foreground: 220 30% 96%;
+
+    /* Electric Purple slightly brighter on Deep Navy */
+    --primary: 258 90% 66%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 225 36% 17%;
+    --secondary-foreground: 220 30% 95%;
+
+    /* Lime Accent high-pop on dark */
+    --accent: 83 78% 55%;
+    --accent-foreground: 226 49% 8%;
+
+    --muted: 225 34% 15%;
+    --muted-foreground: 223 18% 66%;
+
+    --destructive: 0 72% 58%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 225 30% 20%;
+    --input: 225 30% 22%;
+    --ring: 258 90% 66%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased selection:bg-accent selection:text-accent-foreground;
+  }
+}
+
+@layer utilities {
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+}
