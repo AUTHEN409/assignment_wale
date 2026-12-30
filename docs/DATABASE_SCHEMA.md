@@ -60,3 +60,18 @@ Revises: `0002_phase3_profiles_media`
 - Added `vendor_profiles.public_sections` (`JSON`, default all 9 sections `true`).
 - Added composite index `ix_vendor_profiles_public_discovery (is_publicly_visible, status, is_available)`.
 - Added indexes `ix_vendor_subjects_subject` and `ix_vendor_languages_language`.
+
+
+## Phase 5 Tables (`0004_phase5_pricing_and_quotations.py`)
+
+Revises: `0003_phase4_marketplace`
+
+| Table | Purpose | Key Constraints & Indexes |
+| --- | --- | --- |
+| `service_categories` | Approved academic service types & allowed pricing models | UUID PK, unique `slug`, unique `name`, index on `is_active` |
+| `platform_pricing_policies` | Platform price bounds, commission rates, surcharge caps by `policy_scope` | UUID PK, unique `policy_scope`, CHECK constraints on bounds |
+| `pricing_audit_logs` | Immutable audit trail for admin pricing & category changes | UUID PK, nullable FK `users.id`, indexes on `entity_type`, `created_at` |
+| `vendor_service_pricings` | Writer-specific service rates & surcharge rules | UUID PK, unique `(vendor_profile_id, service_category_id, work_mode)`, non-negative CHECK constraints |
+| `quotation_requests` | Client quote requests with `idempotency_key` & estimate snapshot | UUID PK, FKs to `users`, `vendor_profiles`, `service_categories`, unique `idempotency_key` |
+| `quotations` | Immutable versioned quotes with exact Decimal financial breakdown | UUID PK, unique `(quotation_request_id, version_number)`, CHECK non-negative totals |
+| `quotation_status_history` | Immutable status transition trail for requests and quotes | UUID PK, FKs to `quotation_requests`, `quotations`, `users` |

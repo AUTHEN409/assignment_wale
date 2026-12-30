@@ -59,3 +59,21 @@ Interactive OpenAPI docs are available in non-production environments at `/docs`
 ## Vendor Visibility Settings (Phase 4 — `VENDOR` only)
 - `GET /api/v1/vendor/profile/visibility` — Fetch public visibility toggle, section flags, and portfolio/sample visibilities.
 - `PUT /api/v1/vendor/profile/visibility` — Update visibility settings & per-item overrides (CSRF required; ownership verified; cannot modify verification status).
+
+
+## Pricing & Quotations (Phase 5)
+- `GET /api/v1/pricing/services` — Public active academic service categories.
+- `GET /api/v1/pricing/vendors/{vendor_id}` — Active public pricing configs for a discoverable vendor.
+- `POST /api/v1/pricing/estimate` — Server-side Decimal price estimate (rate-limited).
+- `GET|POST /api/v1/vendor/pricing`, `PATCH|DELETE /api/v1/vendor/pricing/{pricing_id}` — Vendor pricing CRUD (`VENDOR` + CSRF).
+- `POST /api/v1/client/quotations` — Submit quotation request (rate-limited + CSRF + `idempotency_key`).
+- `GET /api/v1/client/quotations`, `GET /api/v1/client/quotations/{request_id}` — Client quotation list/detail.
+- `POST /api/v1/client/quotations/{request_id}/quotes/{quote_id}/accept` — Accept valid non-expired quote (row-locked).
+- `POST /api/v1/client/quotations/{request_id}/quotes/{quote_id}/reject`, `POST .../cancel` — Reject quote / cancel request.
+- `GET /api/v1/vendor/quotations`, `GET /api/v1/vendor/quotations/{request_id}` — Incoming requests for vendor.
+- `POST /api/v1/vendor/quotations/{request_id}/quote` — Issue or revise versioned quote with immutable snapshot.
+- `POST /api/v1/vendor/quotations/{request_id}/reject` — Decline incoming request.
+- `GET|PUT /api/v1/admin/pricing/policies/{policy_scope}` — Admin pricing policy (`WRITER_QUOTATION`, `NOTES_MARKETPLACE`).
+- `GET|POST /api/v1/admin/pricing/services`, `PATCH /api/v1/admin/pricing/services/{category_id}` — Admin service categories.
+- `GET /api/v1/admin/pricing/audit-logs` — Immutable admin pricing change audit trail.
+- `GET /api/v1/admin/quotations`, `GET /api/v1/admin/quotations/{request_id}` — Admin quotation oversight & stats.

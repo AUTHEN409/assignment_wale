@@ -147,6 +147,13 @@ export default function PublicWriterDetailPage() {
                       </Badge>
                     ) : null}
                   </div>
+                  <div className="pt-1">
+                    <Button variant="lime" size="sm" asChild>
+                      <Link href={`/client/quotations/new?vendor_id=${writer.vendor_id}`}>
+                        Request Quotation
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
               {sec.about && writer.bio ? (

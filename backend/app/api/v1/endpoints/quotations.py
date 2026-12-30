@@ -1,0 +1,593 @@
+"""Client & Vendor quotation request, response, revision, acceptance, and expiry endpoints."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.deps import AuthContext, get_client_ip, require_roles, verify_csrf_token
+from app.core.config import Settings, get_settings
+from app.core.rate_limit import rate_limiter
+from app.db.session import get_db
+from app.models.auth import RoleName
+from app.models.pricing import (
+    PolicyScope,
+    Quotation,
+    QuotationRequest,
+    QuotationRequestStatus,
+    QuotationStatus,
+    ServiceCategory,
+    VendorServicePricing,
+    WorkMode,
+)
+from app.models.profile import VendorProfile, VendorProfileStatus
+from app.schemas.pricing import (
+    QuotationActionRequest,
+    QuotationRequestCreate,
+    QuotationRequestResponse,
+    VendorQuoteCreate,
+)
+from app.services.pricing import (
+    expire_stale_quotes,
+    get_or_create_policy,
+    record_quotation_status,
+    serialize_quotation_request,
+)
+from app.services.pricing_engine import (
+    calculate_price_breakdown,
+    ensure_utc,
+    estimate_from_vendor_pricing,
+)
+from app.services.profiles import ensure_vendor_not_suspended, get_vendor_profile_or_404
+
+router = APIRouter(tags=["Quotations"])
+
+ClientAuth = Annotated[AuthContext, Depends(require_roles(RoleName.CLIENT.value))]
+VendorAuth = Annotated[AuthContext, Depends(require_roles(RoleName.VENDOR.value))]
+
+
+def _load_request(
+    db: Session, request_id: uuid.UUID, *, lock: bool = False
+) -> QuotationRequest | None:
+    stmt = (
+        select(QuotationRequest)
+        .options(
+            selectinload(QuotationRequest.service_category),
+            selectinload(QuotationRequest.quotations),
+            selectinload(QuotationRequest.status_history),
+        )
+        .where(QuotationRequest.id == request_id)
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    return db.scalar(stmt)
+
+
+# ---------------------------------------------------------------------------
+# Client Quotation Routes
+# ---------------------------------------------------------------------------
+@router.post(
+    "/client/quotations",
+    response_model=QuotationRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_token)],
+    summary="Submit a quotation request to a discoverable writer",
+)
+def create_quotation_request(
+    payload: QuotationRequestCreate,
+    request: Request,
+    ctx: ClientAuth,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> QuotationRequestResponse:
+    rate_limiter.check(
+        f"quotation_create:user:{ctx.user.id}",
+        limit=settings.rate_limit_quotation_create_max,
+        window_seconds=settings.rate_limit_quotation_create_window_seconds,
+    )
+    rate_limiter.check(
+        f"quotation_create:ip:{get_client_ip(request)}",
+        limit=settings.rate_limit_quotation_create_max,
+        window_seconds=settings.rate_limit_quotation_create_window_seconds,
+    )
+
+    # Idempotency guard prevents duplicate submissions
+    if payload.idempotency_key:
+        existing = db.scalar(
+            select(QuotationRequest)
+            .options(
+                selectinload(QuotationRequest.service_category),
+                selectinload(QuotationRequest.quotations),
+                selectinload(QuotationRequest.status_history),
+            )
+            .where(
+                QuotationRequest.idempotency_key == payload.idempotency_key,
+                QuotationRequest.client_user_id == ctx.user.id,
+            )
+        )
+        if existing is not None:
+            return serialize_quotation_request(db, existing)
+
+    if ensure_utc(payload.deadline_at) <= datetime.now(UTC):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Deadline must be in the future.",
+        )
+
+    vendor = db.scalar(
+        select(VendorProfile).where(
+            VendorProfile.id == payload.vendor_id,
+            VendorProfile.is_publicly_visible.is_(True),
+            VendorProfile.status != VendorProfileStatus.SUSPENDED.value,
+        )
+    )
+    if vendor is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Writer not available.")
+
+    category = db.get(ServiceCategory, payload.service_category_id)
+    if category is None or not category.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Service category not found."
+        )
+
+    pricing = db.scalar(
+        select(VendorServicePricing).where(
+            VendorServicePricing.vendor_profile_id == vendor.id,
+            VendorServicePricing.service_category_id == category.id,
+            VendorServicePricing.is_active.is_(True),
+            or_(
+                VendorServicePricing.work_mode == payload.work_mode,
+                VendorServicePricing.work_mode == WorkMode.BOTH.value,
+            ),
+        )
+    )
+
+    policy = get_or_create_policy(db, PolicyScope.WRITER_QUOTATION.value)
+    estimate_snap = None
+    if pricing is not None:
+        try:
+            est = estimate_from_vendor_pricing(
+                policy=policy,
+                vendor_pricing=pricing,
+                page_count=payload.page_count,
+                word_count=payload.word_count,
+                estimated_hours=payload.estimated_hours,
+                complexity_level=payload.complexity_level,
+                deadline_at=payload.deadline_at,
+            )
+            estimate_snap = est.to_snapshot(policy_scope=policy.policy_scope)
+        except HTTPException:
+            estimate_snap = None
+
+    req_obj = QuotationRequest(
+        client_user_id=ctx.user.id,
+        vendor_profile_id=vendor.id,
+        vendor_service_pricing_id=pricing.id if pricing else None,
+        service_category_id=category.id,
+        title=payload.title.strip(),
+        subject=payload.subject.strip() if payload.subject else None,
+        work_mode=payload.work_mode,
+        page_count=payload.page_count,
+        word_count=payload.word_count,
+        estimated_hours=payload.estimated_hours,
+        complexity_level=payload.complexity_level,
+        deadline_at=payload.deadline_at,
+        additional_instructions=payload.additional_instructions,
+        estimated_snapshot=estimate_snap,
+        status=QuotationRequestStatus.REQUESTED.value,
+        idempotency_key=payload.idempotency_key,
+    )
+    db.add(req_obj)
+    db.flush()
+    record_quotation_status(
+        db,
+        request_obj=req_obj,
+        quotation_id=None,
+        actor_user_id=ctx.user.id,
+        previous_status="NONE",
+        new_status=QuotationRequestStatus.REQUESTED.value,
+        reason="Client submitted quotation request.",
+    )
+    db.commit()
+    loaded = _load_request(db, req_obj.id)
+    assert loaded is not None
+    return serialize_quotation_request(db, loaded)
+
+
+@router.get("/client/quotations", response_model=list[QuotationRequestResponse])
+def list_client_quotations(
+    ctx: ClientAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[QuotationRequestResponse]:
+    rows = db.scalars(
+        select(QuotationRequest)
+        .options(
+            selectinload(QuotationRequest.service_category),
+            selectinload(QuotationRequest.quotations),
+            selectinload(QuotationRequest.status_history),
+        )
+        .where(QuotationRequest.client_user_id == ctx.user.id)
+        .order_by(QuotationRequest.created_at.desc())
+    ).all()
+    changed = False
+    for row in rows:
+        if expire_stale_quotes(db, row):
+            changed = True
+    if changed:
+        db.commit()
+    return [serialize_quotation_request(db, r) for r in rows]
+
+
+@router.get("/client/quotations/{request_id}", response_model=QuotationRequestResponse)
+def get_client_quotation_detail(
+    request_id: uuid.UUID,
+    ctx: ClientAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> QuotationRequestResponse:
+    req_obj = _load_request(db, request_id)
+    if req_obj is None or req_obj.client_user_id != ctx.user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quotation request not found."
+        )
+    if expire_stale_quotes(db, req_obj):
+        db.commit()
+    return serialize_quotation_request(db, req_obj)
+
+
+@router.post(
+    "/client/quotations/{request_id}/quotes/{quote_id}/accept",
+    response_model=QuotationRequestResponse,
+    dependencies=[Depends(verify_csrf_token)],
+    summary="Accept a valid, non-expired quotation (row-locked)",
+)
+def accept_quote(
+    request_id: uuid.UUID,
+    quote_id: uuid.UUID,
+    ctx: ClientAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> QuotationRequestResponse:
+    req_obj = _load_request(db, request_id, lock=True)
+    if req_obj is None or req_obj.client_user_id != ctx.user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quotation request not found."
+        )
+    if expire_stale_quotes(db, req_obj):
+        db.commit()
+
+    if req_obj.status in {
+        QuotationRequestStatus.ACCEPTED.value,
+        QuotationRequestStatus.CANCELLED.value,
+        QuotationRequestStatus.REJECTED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot accept a quotation when request status is {req_obj.status}.",
+        )
+
+    quote = next((q for q in req_obj.quotations if q.id == quote_id), None)
+    if quote is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quotation not found.")
+    if quote.status != QuotationStatus.PENDING.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Quotation cannot be accepted in status {quote.status}.",
+        )
+    if ensure_utc(quote.valid_until) <= datetime.now(UTC):
+        quote.status = QuotationStatus.EXPIRED.value
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Quotation has expired."
+        )
+
+    now = datetime.now(UTC)
+    prev_req_status = req_obj.status
+    quote.status = QuotationStatus.ACCEPTED.value
+    quote.accepted_at = now
+    req_obj.status = QuotationRequestStatus.ACCEPTED.value
+    req_obj.accepted_quote_id = quote.id
+
+    record_quotation_status(
+        db,
+        request_obj=req_obj,
+        quotation_id=quote.id,
+        actor_user_id=ctx.user.id,
+        previous_status=prev_req_status,
+        new_status=QuotationRequestStatus.ACCEPTED.value,
+        reason="Client accepted quotation.",
+    )
+    db.commit()
+    loaded = _load_request(db, req_obj.id)
+    assert loaded is not None
+    return serialize_quotation_request(db, loaded)
+
+
+@router.post(
+    "/client/quotations/{request_id}/quotes/{quote_id}/reject",
+    response_model=QuotationRequestResponse,
+    dependencies=[Depends(verify_csrf_token)],
+)
+def reject_quote(
+    request_id: uuid.UUID,
+    quote_id: uuid.UUID,
+    payload: QuotationActionRequest,
+    ctx: ClientAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> QuotationRequestResponse:
+    req_obj = _load_request(db, request_id, lock=True)
+    if req_obj is None or req_obj.client_user_id != ctx.user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quotation request not found."
+        )
+    quote = next((q for q in req_obj.quotations if q.id == quote_id), None)
+    if quote is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quotation not found.")
+    if quote.status != QuotationStatus.PENDING.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot reject quotation in status {quote.status}.",
+        )
+
+    prev_req_status = req_obj.status
+    quote.status = QuotationStatus.REJECTED.value
+    quote.rejected_at = datetime.now(UTC)
+    req_obj.status = QuotationRequestStatus.REJECTED.value
+    record_quotation_status(
+        db,
+        request_obj=req_obj,
+        quotation_id=quote.id,
+        actor_user_id=ctx.user.id,
+        previous_status=prev_req_status,
+        new_status=QuotationRequestStatus.REJECTED.value,
+        reason=payload.reason,
+    )
+    db.commit()
+    loaded = _load_request(db, req_obj.id)
+    assert loaded is not None
+    return serialize_quotation_request(db, loaded)
+
+
+@router.post(
+    "/client/quotations/{request_id}/cancel",
+    response_model=QuotationRequestResponse,
+    dependencies=[Depends(verify_csrf_token)],
+)
+def cancel_quotation_request(
+    request_id: uuid.UUID,
+    payload: QuotationActionRequest,
+    ctx: ClientAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> QuotationRequestResponse:
+    req_obj = _load_request(db, request_id, lock=True)
+    if req_obj is None or req_obj.client_user_id != ctx.user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quotation request not found."
+        )
+    if req_obj.status == QuotationRequestStatus.ACCEPTED.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Accepted quotation requests cannot be cancelled here.",
+        )
+
+    prev_status = req_obj.status
+    req_obj.status = QuotationRequestStatus.CANCELLED.value
+    for q in req_obj.quotations:
+        if q.status == QuotationStatus.PENDING.value:
+            q.status = QuotationStatus.WITHDRAWN.value
+    record_quotation_status(
+        db,
+        request_obj=req_obj,
+        quotation_id=None,
+        actor_user_id=ctx.user.id,
+        previous_status=prev_status,
+        new_status=QuotationRequestStatus.CANCELLED.value,
+        reason=payload.reason,
+    )
+    db.commit()
+    loaded = _load_request(db, req_obj.id)
+    assert loaded is not None
+    return serialize_quotation_request(db, loaded)
+
+
+# ---------------------------------------------------------------------------
+# Vendor Quotation Routes
+# ---------------------------------------------------------------------------
+@router.get("/vendor/quotations", response_model=list[QuotationRequestResponse])
+def list_vendor_quotations(
+    ctx: VendorAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[QuotationRequestResponse]:
+    profile = get_vendor_profile_or_404(db, ctx.user.id)
+    rows = db.scalars(
+        select(QuotationRequest)
+        .options(
+            selectinload(QuotationRequest.service_category),
+            selectinload(QuotationRequest.quotations),
+            selectinload(QuotationRequest.status_history),
+        )
+        .where(QuotationRequest.vendor_profile_id == profile.id)
+        .order_by(QuotationRequest.created_at.desc())
+    ).all()
+    changed = False
+    for row in rows:
+        if expire_stale_quotes(db, row):
+            changed = True
+    if changed:
+        db.commit()
+    return [serialize_quotation_request(db, r) for r in rows]
+
+
+@router.get("/vendor/quotations/{request_id}", response_model=QuotationRequestResponse)
+def get_vendor_quotation_detail(
+    request_id: uuid.UUID,
+    ctx: VendorAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> QuotationRequestResponse:
+    profile = get_vendor_profile_or_404(db, ctx.user.id)
+    req_obj = _load_request(db, request_id)
+    if req_obj is None or req_obj.vendor_profile_id != profile.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quotation request not found."
+        )
+    if expire_stale_quotes(db, req_obj):
+        db.commit()
+    return serialize_quotation_request(db, req_obj)
+
+
+@router.post(
+    "/vendor/quotations/{request_id}/quote",
+    response_model=QuotationRequestResponse,
+    dependencies=[Depends(verify_csrf_token)],
+    summary="Issue or revise a quotation with server-side Decimal snapshot",
+)
+def submit_vendor_quote(
+    request_id: uuid.UUID,
+    payload: VendorQuoteCreate,
+    ctx: VendorAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> QuotationRequestResponse:
+    profile = get_vendor_profile_or_404(db, ctx.user.id)
+    ensure_vendor_not_suspended(profile)
+    req_obj = _load_request(db, request_id, lock=True)
+    if req_obj is None or req_obj.vendor_profile_id != profile.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quotation request not found."
+        )
+    if req_obj.status in {
+        QuotationRequestStatus.ACCEPTED.value,
+        QuotationRequestStatus.CANCELLED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot submit a quote when request status is {req_obj.status}.",
+        )
+
+    policy = get_or_create_policy(db, PolicyScope.WRITER_QUOTATION.value)
+    breakdown = calculate_price_breakdown(
+        policy=policy,
+        pricing_model=payload.pricing_model,
+        base_price=payload.base_price,
+        rate_per_unit=payload.rate_per_unit,
+        page_count=payload.page_count if payload.page_count is not None else req_obj.page_count,
+        word_count=payload.word_count if payload.word_count is not None else req_obj.word_count,
+        estimated_hours=(
+            payload.estimated_hours
+            if payload.estimated_hours is not None
+            else req_obj.estimated_hours
+        ),
+        complexity_level=req_obj.complexity_level,
+        deadline_at=req_obj.deadline_at,
+        additional_charge=payload.additional_charge,
+        discount_amount=payload.discount_amount,
+        override_complexity_pct=payload.complexity_surcharge_pct,
+        override_urgency_pct=payload.urgency_surcharge_pct,
+        enforce_policy_bounds=True,
+    )
+
+    # Mark any prior PENDING quote as SUPERSEDED
+    for existing in req_obj.quotations:
+        if existing.status == QuotationStatus.PENDING.value:
+            existing.status = QuotationStatus.SUPERSEDED.value
+
+    max_ver = int(
+        db.scalar(
+            select(func.coalesce(func.max(Quotation.version_number), 0)).where(
+                Quotation.quotation_request_id == req_obj.id
+            )
+        )
+        or 0
+    )
+    now = datetime.now(UTC)
+    quote = Quotation(
+        quotation_request_id=req_obj.id,
+        vendor_profile_id=profile.id,
+        version_number=max_ver + 1,
+        pricing_model=breakdown.pricing_model,
+        currency=breakdown.currency,
+        base_amount=breakdown.base_amount,
+        quantity_amount=breakdown.quantity_amount,
+        complexity_charge=breakdown.complexity_charge,
+        urgency_charge=breakdown.urgency_charge,
+        additional_charge=breakdown.additional_charge,
+        discount_amount=breakdown.discount_amount,
+        subtotal_amount=breakdown.subtotal_amount,
+        platform_commission_rate_pct=breakdown.platform_commission_rate_pct,
+        platform_commission_amount=breakdown.platform_commission_amount,
+        writer_expected_earnings=breakdown.writer_expected_earnings,
+        client_total_payable=breakdown.client_total_payable,
+        breakdown_notes=payload.breakdown_notes,
+        pricing_snapshot=breakdown.to_snapshot(
+            policy_scope=policy.policy_scope,
+            extras={"version_number": max_ver + 1},
+        ),
+        valid_until=now + timedelta(hours=payload.valid_hours),
+        status=QuotationStatus.PENDING.value,
+    )
+    db.add(quote)
+    db.flush()
+
+    prev_status = req_obj.status
+    req_obj.status = QuotationRequestStatus.QUOTED.value
+    record_quotation_status(
+        db,
+        request_obj=req_obj,
+        quotation_id=quote.id,
+        actor_user_id=ctx.user.id,
+        previous_status=prev_status,
+        new_status=QuotationRequestStatus.QUOTED.value,
+        reason=f"Vendor issued quote v{quote.version_number}.",
+    )
+    db.commit()
+    loaded = _load_request(db, req_obj.id)
+    assert loaded is not None
+    return serialize_quotation_request(db, loaded)
+
+
+@router.post(
+    "/vendor/quotations/{request_id}/reject",
+    response_model=QuotationRequestResponse,
+    dependencies=[Depends(verify_csrf_token)],
+)
+def vendor_reject_request(
+    request_id: uuid.UUID,
+    payload: QuotationActionRequest,
+    ctx: VendorAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> QuotationRequestResponse:
+    profile = get_vendor_profile_or_404(db, ctx.user.id)
+    req_obj = _load_request(db, request_id, lock=True)
+    if req_obj is None or req_obj.vendor_profile_id != profile.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quotation request not found."
+        )
+    if req_obj.status in {
+        QuotationRequestStatus.ACCEPTED.value,
+        QuotationRequestStatus.CANCELLED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot reject request in status {req_obj.status}.",
+        )
+
+    prev_status = req_obj.status
+    req_obj.status = QuotationRequestStatus.REJECTED.value
+    for q in req_obj.quotations:
+        if q.status == QuotationStatus.PENDING.value:
+            q.status = QuotationStatus.WITHDRAWN.value
+    record_quotation_status(
+        db,
+        request_obj=req_obj,
+        quotation_id=None,
+        actor_user_id=ctx.user.id,
+        previous_status=prev_status,
+        new_status=QuotationRequestStatus.REJECTED.value,
+        reason=payload.reason,
+    )
+    db.commit()
+    loaded = _load_request(db, req_obj.id)
+    assert loaded is not None
+    return serialize_quotation_request(db, loaded)

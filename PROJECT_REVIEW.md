@@ -386,3 +386,67 @@ Built the public writer discovery marketplace (`/writers`), detailed public writ
 - **AWS S3 media serving:** Local storage backend is active for dev/test; S3 presigned URLs belong to cloud deployment setup.
 - **Browser E2E tests:** Interactive Playwright/RTL tests for search/filter URL sync, mobile filter drawer, and visibility toggling are still pending.
 - **Full-text search scaling:** Uses portable SQL `ILIKE` + indexed `EXISTS` subqueries; PostgreSQL `tsvector`/GIN full-text indexes can be added when catalog size warrants it.
+
+
+---
+
+## Phase 5 — Pricing & Quotation Engine
+
+**Status:** Complete (awaiting explicit approval for Phase 6)
+**Date:** 2026-12-30
+
+### 1. Implementation Summary
+
+Implemented the server-side **Decimal Pricing & Quotation Engine**, writer-specific service pricing management, client quotation request & versioned quote lifecycle, immutable pricing snapshots, admin platform pricing policy control center (with separate `WRITER_QUOTATION` and future-ready `NOTES_MARKETPLACE` scopes), and responsive frontend dashboards. No payment gateway, payout processing, full order management, chat, file delivery, Notes Marketplace, or reviews/ratings were implemented.
+
+### 2. Modules Completed
+
+- Centralized Decimal Pricing Calculation Engine (`FIXED`, `PER_PAGE`, `PER_WORD`, `PER_HOUR`, `CUSTOM_QUOTE`; `ROUND_HALF_UP` to `0.01`, zero float arithmetic)
+- Writer Pricing Management (`/vendor/pricing`, `/api/v1/vendor/pricing*`)
+- Client Quotation Request & Comparison Workflow (`/client/quotations*`, `/api/v1/client/quotations*`)
+- Vendor Quotation Management (`/vendor/quotations`, `/api/v1/vendor/quotations*`)
+- Admin Pricing Control Center (`/admin/pricing`, `/api/v1/admin/pricing*`, `/api/v1/admin/quotations*`)
+- Future Notes Marketplace compatibility via isolated `policy_scope` (`WRITER_QUOTATION` vs `NOTES_MARKETPLACE`)
+
+### 3. Files Created / Modified
+
+- **Backend created:** `app/models/pricing.py`, `alembic/versions/0004_phase5_pricing_and_quotations.py`, `app/services/pricing_engine.py`, `app/services/pricing.py`, `app/schemas/pricing.py`, `app/api/v1/endpoints/pricing.py`, `app/api/v1/endpoints/quotations.py`, `app/api/v1/endpoints/admin_pricing.py`, `tests/test_phase5_pricing.py`.
+- **Backend modified:** `app/core/config.py`, `app/models/__init__.py`, `app/api/v1/router.py`, `.env.example`.
+- **Frontend created:** `src/lib/api/pricing.ts`, `src/lib/api/pricing.test.ts`, `src/app/vendor/pricing/page.tsx`, `src/app/vendor/quotations/page.tsx`, `src/app/client/quotations/page.tsx`, `src/app/client/quotations/new/page.tsx`, `src/app/client/quotations/[request_id]/page.tsx`, `src/app/admin/pricing/page.tsx`.
+- **Frontend modified:** `src/components/profiles/profile-shell.tsx`, `src/components/shared/dashboard-placeholder.tsx`, `src/app/writers/[vendor_id]/page.tsx`.
+- **Docs created/modified:** `docs/PRICING_ARCHITECTURE.md`, `docs/API_DOCUMENTATION.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `README.md`, `PROJECT_REVIEW.md`.
+
+### 4. Database Migration Details
+
+- Migration: `backend/alembic/versions/0004_phase5_pricing_and_quotations.py` (revises `0003_phase4_marketplace`, fully reversible `downgrade()`).
+- Tables (7): `service_categories`, `platform_pricing_policies`, `pricing_audit_logs`, `vendor_service_pricings`, `quotation_requests`, `quotations`, `quotation_status_history`.
+- All monetary columns use `Numeric(12, 2)` / `Numeric(5, 2)` with non-negative and bound `CHECK` constraints.
+
+### 5. Security Controls
+
+- Strict server-side Decimal pricing calculation (frontend totals never trusted).
+- Immutable `pricing_snapshot` JSON saved on every quotation; editing vendor pricing or platform commission never mutates historical quotes.
+- Ownership & RBAC isolation across client, vendor, and admin routes.
+- Row-locked `SELECT ... FOR UPDATE` on quotation accept/reject/revise/cancel transitions.
+- Expiry enforcement rejects accepting overdue quotes (`409`) and marks them `EXPIRED`.
+- Idempotency key deduplication on `POST /client/quotations` + IP/user rate limits.
+- Immutable audit trails (`pricing_audit_logs` and `quotation_status_history`).
+
+### 6. Exact Test Results (Phase 1–5)
+
+- **Backend (`backend/`):**
+  - `python -m compileall -q app alembic`: **PASS** (exit `0`)
+  - `ruff check app tests alembic`: **PASS** (`All checks passed!`)
+  - `pytest`: **PASS** (`39 passed, 1 warning in 19.42s`)
+    - Warning: `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.`
+- **Frontend (`frontend/`):**
+  - `npm run typecheck` (`tsc --noEmit`): **PASS** (exit `0`)
+  - `npm run lint` (`next lint`): **PASS** (`✔ No ESLint warnings or errors`)
+  - `npm run test` (`vitest run`): **PASS** (`5 passed (5)`, `12 passed (12)` in `3.69s`)
+  - `npm run build`: **PASS** (`Next.js 15.5.31`, `Compiled successfully in 11.4s`, `29/29` static pages generated + dynamic `/client/quotations/[request_id]` & `/writers/[vendor_id]`)
+
+### 7. Known Limitations & Pending Manual Steps
+
+- **Live PostgreSQL migrations & locking:** `alembic upgrade head` (`0001` → `0004`) and live PostgreSQL `SELECT ... FOR UPDATE` contention have not been executed locally (no PostgreSQL server installed).
+- **Distributed rate limiting:** In-memory rate limiter remains single-process; back with Redis/AWS WAF for multi-task ECS scaling.
+- **No payment processing:** Accepted quotations persist `accepted_quote_id` cleanly as the handoff for future Phase 6 Order Management & Payments.

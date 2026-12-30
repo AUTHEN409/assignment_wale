@@ -1,7 +1,7 @@
 # Acadly — Youth-Focused Academic Services Marketplace
 
-> **Current Stage:** Phase 4 — Writer Marketplace & Discovery
-> Pricing engine, reviews/ratings, hiring, orders, payments, and messaging belong to Phase 5+ and are **not implemented yet**.
+> **Current Stage:** Phase 5 — Pricing & Quotation Engine
+> Payment gateway, payouts, full order management, chat, file delivery, Notes Marketplace, and reviews belong to Phase 6+ and are **not implemented yet**.
 
 ## Monorepo Structure
 
@@ -52,6 +52,7 @@ npm run dev
 
 ## Documentation
 
+- [Pricing Architecture](docs/PRICING_ARCHITECTURE.md)
 - [Marketplace Architecture](docs/MARKETPLACE_ARCHITECTURE.md)
 - [Profile Architecture](docs/PROFILE_ARCHITECTURE.md)
 - [REST API Documentation](docs/API_DOCUMENTATION.md)

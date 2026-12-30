@@ -45,3 +45,15 @@
 - **Public Media Guard:** `GET /api/v1/writers/media/{media_id}` rejects `PRIVATE` files, soft-deleted files, and files owned by hidden/suspended vendors (`404`), serving valid files with `X-Content-Type-Options: nosniff`.
 - **Visibility Governance:** Only owning `VENDOR` can update `/vendor/profile/visibility` (CSRF + ownership checks on every item override); verification status remains strictly `ADMIN`-controlled.
 - **Abuse Protection:** Public discovery endpoints enforce IP rate limiting (`RATE_LIMIT_PUBLIC_DISCOVERY_MAX`, default `60/60s`) and strict pagination bounds (`page_size <= 48`).
+
+
+---
+
+## Phase 5 Security Controls
+
+- **Server-Side Pricing Authority:** All estimates and quotations are calculated strictly on the backend using `Decimal` arithmetic (`ROUND_HALF_UP`). Frontend prices are never accepted.
+- **Immutable Snapshots:** Updating vendor pricing or admin commission policies never modifies previously issued or accepted `quotations`.
+- **Ownership & RBAC Isolation:** Vendors can only manage their own pricing and incoming requests; clients can only inspect/accept/reject their own requests; only `ADMIN` can edit platform pricing policies or service categories.
+- **Row-Locked State Transitions:** Accepting/rejecting/revising quotes acquires `SELECT ... FOR UPDATE` on PostgreSQL, preventing double-accept races and rejecting expired, superseded, rejected, or cancelled quotes (`409`).
+- **Idempotency & Rate Limiting:** `idempotency_key` prevents duplicate quotation submissions; rate limits protect `/pricing/estimate` and `/client/quotations`.
+- **Auditability:** All admin pricing/category changes write to `pricing_audit_logs`; all quote state transitions write to `quotation_status_history`.

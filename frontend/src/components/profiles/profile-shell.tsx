@@ -23,24 +23,39 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
           { label: "Overview", href: "/client", icon: "dashboard" as const, active: pathname === "/client" },
           { label: "My Profile", href: "/client/profile", icon: "users" as const, active: pathname === "/client/profile" },
           { label: "Edit Profile", href: "/client/profile/edit", icon: "orders" as const, active: pathname === "/client/profile/edit" },
+          { label: "Quotations", href: "/client/quotations", icon: "orders" as const, active: pathname.startsWith("/client/quotations") },
+          { label: "Find Writers", href: "/writers", icon: "users" as const, active: false },
         ]
-      : [
-          { label: "Overview", href: "/vendor", icon: "dashboard" as const, active: pathname === "/vendor" },
-          { label: "Vendor Profile", href: "/vendor/profile", icon: "users" as const, active: pathname === "/vendor/profile" },
-          { label: "Edit Details", href: "/vendor/profile/edit", icon: "orders" as const, active: pathname === "/vendor/profile/edit" },
-          { label: "Education", href: "/vendor/profile/education", icon: "orders" as const, active: pathname === "/vendor/profile/education" },
-          { label: "Portfolio", href: "/vendor/profile/portfolio", icon: "orders" as const, active: pathname === "/vendor/profile/portfolio" },
-          { label: "Work Samples", href: "/vendor/profile/samples", icon: "orders" as const, active: pathname === "/vendor/profile/samples" },
-          { label: "Availability", href: "/vendor/profile/availability", icon: "orders" as const, active: pathname === "/vendor/profile/availability" },
-          { label: "Visibility", href: "/vendor/profile/visibility", icon: "orders" as const, active: pathname === "/vendor/profile/visibility" },
-          { label: "Verification", href: "/vendor/profile/verification", icon: "shield" as const, active: pathname === "/vendor/profile/verification" },
-        ];
+      : portal === "vendor"
+        ? [
+            { label: "Overview", href: "/vendor", icon: "dashboard" as const, active: pathname === "/vendor" },
+            { label: "Vendor Profile", href: "/vendor/profile", icon: "users" as const, active: pathname === "/vendor/profile" },
+            { label: "Edit Details", href: "/vendor/profile/edit", icon: "orders" as const, active: pathname === "/vendor/profile/edit" },
+            { label: "Education", href: "/vendor/profile/education", icon: "orders" as const, active: pathname === "/vendor/profile/education" },
+            { label: "Portfolio", href: "/vendor/profile/portfolio", icon: "orders" as const, active: pathname === "/vendor/profile/portfolio" },
+            { label: "Work Samples", href: "/vendor/profile/samples", icon: "orders" as const, active: pathname === "/vendor/profile/samples" },
+            { label: "Availability", href: "/vendor/profile/availability", icon: "orders" as const, active: pathname === "/vendor/profile/availability" },
+            { label: "Visibility", href: "/vendor/profile/visibility", icon: "orders" as const, active: pathname === "/vendor/profile/visibility" },
+            { label: "Pricing", href: "/vendor/pricing", icon: "orders" as const, active: pathname === "/vendor/pricing" },
+            { label: "Quotations", href: "/vendor/quotations", icon: "orders" as const, active: pathname === "/vendor/quotations" },
+            { label: "Verification", href: "/vendor/profile/verification", icon: "shield" as const, active: pathname === "/vendor/profile/verification" },
+          ]
+        : [
+            { label: "Overview", href: "/admin", icon: "dashboard" as const, active: pathname === "/admin" },
+            { label: "Pricing Policies", href: "/admin/pricing", icon: "shield" as const, active: pathname === "/admin/pricing" },
+          ];
 
   return (
     <RoleGuard requiredRole={requiredRole}>
       <DashboardLayout
         portal={portal}
-        portalLabel={portal === "client" ? "Client Portal" : "Vendor Portal"}
+        portalLabel={
+          portal === "client"
+            ? "Client Portal"
+            : portal === "vendor"
+              ? "Vendor Portal"
+              : "Admin Portal"
+        }
         pageTitle={pageTitle}
         navItems={navItems}
       >

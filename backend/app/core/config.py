@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     rate_limit_verification_submit_window_seconds: int = Field(default=300, ge=1)
     rate_limit_public_discovery_max: int = Field(default=60, ge=1)
     rate_limit_public_discovery_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_pricing_estimate_max: int = Field(default=40, ge=1)
+    rate_limit_pricing_estimate_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_quotation_create_max: int = Field(default=15, ge=1)
+    rate_limit_quotation_create_window_seconds: int = Field(default=300, ge=1)
 
     # Media Storage (local dev backend; replaceable with AWS S3)
     storage_backend: Literal["local", "s3"] = Field(default="local")
