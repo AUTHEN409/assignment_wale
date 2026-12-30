@@ -57,3 +57,15 @@
 - **Row-Locked State Transitions:** Accepting/rejecting/revising quotes acquires `SELECT ... FOR UPDATE` on PostgreSQL, preventing double-accept races and rejecting expired, superseded, rejected, or cancelled quotes (`409`).
 - **Idempotency & Rate Limiting:** `idempotency_key` prevents duplicate quotation submissions; rate limits protect `/pricing/estimate` and `/client/quotations`.
 - **Auditability:** All admin pricing/category changes write to `pricing_audit_logs`; all quote state transitions write to `quotation_status_history`.
+
+
+## Phase 6 — Order Management Security Controls
+
+- **Idempotent order creation**: DB-level `UNIQUE` constraints on `accepted_quotation_id`, `quotation_request_id`, `order_number`, and `conversation_reference_id`, plus savepoint handling for `IntegrityError` races.
+- **Immutable financial snapshot**: `agreed_amount`, `platform_commission_amount`, `writer_expected_earnings`, and `pricing_snapshot` are copied from the accepted quotation at creation and never editable by clients or vendors.
+- **Centralized state machine**: All transitions checked server-side against `ALLOWED_TRANSITIONS[actor_role][current_status]`; invalid transitions fail with `409 Conflict`.
+- **Object-level authorization (IDOR prevention)**: Client/vendor order queries filter by authenticated owner (`404` returned for unauthorized UUIDs). Admin endpoints enforce `require_roles("ADMIN")` (`403` for non-admins).
+- **Private data segregation**: `order_internal_notes` and `OrderDispute.admin_notes` are omitted from client/vendor Pydantic response schemas.
+- **Logistics PII redaction**: Client pickup address and contact phone are redacted from vendor responses until logistics status reaches active physical handling (`SCHEDULED` onward).
+- **CSRF & cookie security**: All state-changing endpoints enforce double-submit `X-CSRF-Token` verification via `verify_csrf_token`.
+- **Audit immutability**: Every status change and logistics update appends to append-only history tables (`order_status_history`, `order_logistics_history`).

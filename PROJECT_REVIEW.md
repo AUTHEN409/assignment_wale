@@ -450,3 +450,94 @@ Implemented the server-side **Decimal Pricing & Quotation Engine**, writer-speci
 - **Live PostgreSQL migrations & locking:** `alembic upgrade head` (`0001` → `0004`) and live PostgreSQL `SELECT ... FOR UPDATE` contention have not been executed locally (no PostgreSQL server installed).
 - **Distributed rate limiting:** In-memory rate limiter remains single-process; back with Redis/AWS WAF for multi-task ECS scaling.
 - **No payment processing:** Accepted quotations persist `accepted_quote_id` cleanly as the handoff for future Phase 6 Order Management & Payments.
+
+
+---
+
+## Phase 6 — Order Management System (Implemented)
+
+**Baseline commit:** `1141764 feat(phase-5): implement pricing and quotation engine`  
+**Status:** Complete (uncommitted locally; pending review before commit/push)
+
+### 1. Implementation Summary
+Implemented the full Phase 6 Order Management System integrated directly with Phase 5 quotations:
+- Atomic, idempotent quote-to-order creation inside `accept_quote` (`backend/app/api/v1/endpoints/quotations.py`) with DB-level `UNIQUE` constraints on `orders.accepted_quotation_id`, `orders.quotation_request_id`, `orders.order_number`, and `orders.conversation_reference_id`.
+- Centralized actor-role state machine (`ALLOWED_TRANSITIONS`) covering `CONFIRMED`, `AWAITING_MATERIAL`, `MATERIAL_PICKUP_SCHEDULED`, `MATERIAL_IN_TRANSIT`, `MATERIAL_RECEIVED`, `IN_PROGRESS`, `SUBMITTED`, `REVISION_REQUESTED`, `COMPLETED`, `CANCEL_REQUESTED`, `CANCELLED`, and `DISPUTED`.
+- Immutable `requirements_snapshot`, `pricing_snapshot`, `order_status_history`, and `order_logistics_history`.
+- Client (`/client/orders`, `/client/orders/[order_id]`), Vendor (`/vendor/orders`, `/vendor/orders/[order_id]`), and Admin (`/admin/orders`, `/admin/orders/[order_id]`) dashboards with dark/light theme support, responsive layouts, search/status filtering, timelines, milestones, deadline change approvals, cancellation requests, disputes, and physical material pickup coordination.
+- Phase 7 communication integration hooks (`conversation_reference_id` and `conversation_channels`) with no chat implementation in Phase 6.
+
+### 2. Database Migration
+- Added reversible Alembic migration `backend/alembic/versions/0005_phase6_order_management.py` (`revision = "0005_phase6_orders"`, `down_revision = "0004_phase5_pricing"`).
+- Tables added: `orders`, `order_status_history`, `order_milestones`, `order_deadline_changes`, `order_cancellation_requests`, `order_disputes`, `order_logistics`, `order_logistics_history`, `order_internal_notes`.
+- Previously applied migrations (`0001`–`0004`) were **not** modified.
+
+### 3. API Endpoints Added
+- Client: `GET /api/v1/client/orders`, `GET /api/v1/client/orders/{order_id}`, `POST .../confirm-completion`, `POST .../request-revision`, `POST .../cancel-request`, `POST .../disputes`, `POST .../deadline-requests/{change_id}/review`, `PUT .../logistics`.
+- Vendor: `GET /api/v1/vendor/orders`, `GET /api/v1/vendor/orders/{order_id}`, `POST .../start`, `POST .../progress`, `POST .../milestones`, `PATCH .../milestones/{milestone_id}`, `POST .../submit`, `POST .../respond-revision`, `POST .../cancel-request`, `POST .../deadline-requests`, `POST .../disputes`.
+- Admin: `GET /api/v1/admin/orders` (with `AdminOrderStats` and `overdue` filter), `GET /api/v1/admin/orders/{order_id}`, `POST .../status` (mandatory reason), `POST .../internal-notes`, `POST .../cancellations/{request_id}/review`, `POST .../disputes/{dispute_id}/resolve`, `POST .../deadline-requests/{change_id}/review`, `PUT .../logistics`.
+
+### 4. Security Controls Verified
+- Strict `require_roles` RBAC and object-level ownership checks (`404` cross-user, `403` wrong role).
+- `X-CSRF-Token` double-submit protection on all mutations.
+- Separate Pydantic response schemas: `order_internal_notes` and `OrderDispute.admin_notes` are omitted from client/vendor responses.
+- Vendor logistics responses redact `pickup_address`, `pickup_contact_name`, and `pickup_contact_phone` until logistics status reaches active physical handling (`SCHEDULED` onward).
+- Static scan across `backend/app` and `frontend/src`: zero insecure `localStorage`/`sessionStorage`/`dangerouslySetInnerHTML`/AWS key patterns found.
+
+### 5. Exact Test Results
+- **Backend (`backend/`)**:
+  - `python -m compileall -q app alembic` → exit `0`
+  - `ruff check app tests alembic` → `All checks passed!` (exit `0`)
+  - `pytest -q` → **`43 passed, 1 warning in 35.23s`** (exit `0`)
+    - `tests/test_auth_and_rbac.py` (20 passed)
+    - `tests/test_config.py` (4 passed)
+    - `tests/test_health.py` (2 passed)
+    - `tests/test_phase3_profiles.py` (3 passed)
+    - `tests/test_phase4_marketplace.py` (3 passed)
+    - `tests/test_phase5_pricing.py` (3 passed)
+    - `tests/test_phase6_orders.py` (4 passed)
+    - `tests/test_security_and_errors.py` (4 passed)
+- **Frontend (`frontend/`)**:
+  - `npm run typecheck` (`tsc --noEmit`) → exit `0`
+  - `npm run lint` (`next lint`) → `No ESLint warnings or errors` (exit `0`)
+  - `npm run test` (`vitest run`) → **`6 passed (6)` test files, `14 passed (14)` tests** (exit `0`)
+  - `npm run build` (`next build`) → **`Generating static pages (32/32)`**, exit `0`
+
+### 6. Known Limitations & Pending Manual Verification
+- **Live PostgreSQL not executed locally:** Neither PostgreSQL server nor Docker is installed in this environment. Automated tests ran against in-memory SQLite using portable SQLAlchemy 2.0 types (`Uuid(as_uuid=True)`, `Numeric(12, 2)`). Run `alembic upgrade head` and verify `SELECT ... FOR UPDATE` concurrency behavior against a live PostgreSQL instance in staging/production.
+- **No Phase 7+ features:** Chat messaging, order file delivery/uploads, payment collection, refunds, payouts, Notes Marketplace, reviews/ratings, and live GPS tracking remain intentionally unimplemented.
+- **Browser E2E testing pending:** Full interactive browser verification across dark/light themes and mobile viewports remains a manual check.
+- **Non-blocking warnings:** `StarletteDeprecationWarning` (httpx/TestClient) and Next.js 15 `next lint` deprecation notice.
+
+### 7. Files Created & Modified (Phase 6)
+**Created:**
+- `backend/app/models/order.py`
+- `backend/alembic/versions/0005_phase6_order_management.py`
+- `backend/app/schemas/order.py`
+- `backend/app/services/orders.py`
+- `backend/app/api/v1/endpoints/orders.py`
+- `backend/app/api/v1/endpoints/admin_orders.py`
+- `backend/tests/test_phase6_orders.py`
+- `frontend/src/lib/api/orders.ts`
+- `frontend/src/lib/api/orders.test.ts`
+- `frontend/src/components/orders/order-status-badge.tsx`
+- `frontend/src/components/orders/order-timeline.tsx`
+- `frontend/src/app/client/orders/page.tsx`
+- `frontend/src/app/client/orders/[order_id]/page.tsx`
+- `frontend/src/app/vendor/orders/page.tsx`
+- `frontend/src/app/vendor/orders/[order_id]/page.tsx`
+- `frontend/src/app/admin/orders/page.tsx`
+- `frontend/src/app/admin/orders/[order_id]/page.tsx`
+- `docs/ORDER_MANAGEMENT_ARCHITECTURE.md`
+
+**Modified:**
+- `backend/app/models/__init__.py`
+- `backend/app/api/v1/endpoints/quotations.py`
+- `backend/app/api/v1/router.py`
+- `frontend/src/components/profiles/profile-shell.tsx`
+- `frontend/src/components/shared/dashboard-placeholder.tsx`
+- `docs/DATABASE_SCHEMA.md`
+- `docs/API_DOCUMENTATION.md`
+- `docs/SECURITY.md`
+- `README.md`
+- `PROJECT_REVIEW.md`

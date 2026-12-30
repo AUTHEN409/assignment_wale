@@ -77,3 +77,41 @@ Interactive OpenAPI docs are available in non-production environments at `/docs`
 - `GET|POST /api/v1/admin/pricing/services`, `PATCH /api/v1/admin/pricing/services/{category_id}` — Admin service categories.
 - `GET /api/v1/admin/pricing/audit-logs` — Immutable admin pricing change audit trail.
 - `GET /api/v1/admin/quotations`, `GET /api/v1/admin/quotations/{request_id}` — Admin quotation oversight & stats.
+
+
+## Phase 6 — Order Management Endpoints
+
+All mutations require `X-CSRF-Token` double-submit header and HttpOnly session cookies. Object-level ownership is strictly enforced (`404` on cross-user access, `403` on wrong role).
+
+### Client Endpoints (`/api/v1/client/orders`)
+- `GET /api/v1/client/orders` — List authenticated client's orders (`status`, `search`, `page`, `page_size`).
+- `GET /api/v1/client/orders/{order_id}` — Order detail (`ClientOrderResponse`, omits internal notes & dispute `admin_notes`).
+- `POST /api/v1/client/orders/{order_id}/confirm-completion` — Transition `SUBMITTED` → `COMPLETED`.
+- `POST /api/v1/client/orders/{order_id}/request-revision` — Transition `SUBMITTED` → `REVISION_REQUESTED`.
+- `POST /api/v1/client/orders/{order_id}/cancel-request` — Request cancellation (`CANCEL_REQUESTED`).
+- `POST /api/v1/client/orders/{order_id}/disputes` — Open dispute (`DISPUTED`).
+- `POST /api/v1/client/orders/{order_id}/deadline-requests/{change_id}/review` — Approve/reject vendor deadline extension.
+- `PUT /api/v1/client/orders/{order_id}/logistics` — Submit physical material pickup details (`REQUESTED`).
+
+### Vendor Endpoints (`/api/v1/vendor/orders`)
+- `GET /api/v1/vendor/orders` — List assigned vendor orders (`status`, `search`, `page`, `page_size`).
+- `GET /api/v1/vendor/orders/{order_id}` — Order detail (`VendorOrderResponse`, redacts client pickup address/contact until `SCHEDULED`).
+- `POST /api/v1/vendor/orders/{order_id}/start` — Start work (`IN_PROGRESS`).
+- `POST /api/v1/vendor/orders/{order_id}/progress` — Update `progress_percentage` (0–100).
+- `POST /api/v1/vendor/orders/{order_id}/milestones` — Create milestone.
+- `PATCH /api/v1/vendor/orders/{order_id}/milestones/{milestone_id}` — Toggle milestone completion.
+- `POST /api/v1/vendor/orders/{order_id}/submit` — Submit completed work (`SUBMITTED`).
+- `POST /api/v1/vendor/orders/{order_id}/respond-revision` — Resume work from `REVISION_REQUESTED` → `IN_PROGRESS`.
+- `POST /api/v1/vendor/orders/{order_id}/cancel-request` — Request cancellation.
+- `POST /api/v1/vendor/orders/{order_id}/deadline-requests` — Request deadline extension (never silently mutates deadline).
+- `POST /api/v1/vendor/orders/{order_id}/disputes` — Open dispute.
+
+### Admin Endpoints (`/api/v1/admin/orders`)
+- `GET /api/v1/admin/orders` — List all orders (`status`, `overdue`, `search`, `page`, `page_size`) + `AdminOrderStats`.
+- `GET /api/v1/admin/orders/{order_id}` — Full inspection including `internal_notes` and dispute `admin_notes`.
+- `POST /api/v1/admin/orders/{order_id}/status` — Manual status intervention (mandatory `reason` min 5 chars).
+- `POST /api/v1/admin/orders/{order_id}/internal-notes` — Add private admin-only note.
+- `POST /api/v1/admin/orders/{order_id}/cancellations/{request_id}/review` — Approve/reject cancellation request.
+- `POST /api/v1/admin/orders/{order_id}/disputes/{dispute_id}/resolve` — Resolve dispute with optional `admin_notes` and `restore_order_status`.
+- `POST /api/v1/admin/orders/{order_id}/deadline-requests/{change_id}/review` — Approve/reject deadline extension.
+- `PUT /api/v1/admin/orders/{order_id}/logistics` — Update logistics status, assign handler, record proof refs & timestamps, sync order status.

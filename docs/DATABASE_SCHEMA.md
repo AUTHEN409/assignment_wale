@@ -75,3 +75,20 @@ Revises: `0003_phase4_marketplace`
 | `quotation_requests` | Client quote requests with `idempotency_key` & estimate snapshot | UUID PK, FKs to `users`, `vendor_profiles`, `service_categories`, unique `idempotency_key` |
 | `quotations` | Immutable versioned quotes with exact Decimal financial breakdown | UUID PK, unique `(quotation_request_id, version_number)`, CHECK non-negative totals |
 | `quotation_status_history` | Immutable status transition trail for requests and quotes | UUID PK, FKs to `quotation_requests`, `quotations`, `users` |
+
+
+## Phase 6 — Order Management System Tables (Migration `0005_phase6_orders`)
+
+Revises `0004_phase5_pricing`. All new tables are PostgreSQL-compatible (`Uuid(as_uuid=True)`, `Numeric(12, 2)`, timezone-aware UTC timestamps) and fully reversible via `downgrade()`.
+
+| Table | Purpose | Key Constraints / Indexes |
+| --- | --- | --- |
+| `orders` | Core order entity created atomically from accepted quotation | UNIQUE `order_number`, `quotation_request_id`, `accepted_quotation_id`, `conversation_reference_id`; CHECK `progress_percentage` 0–100, `agreed_amount >= 0`; composite indexes `(client_user_id, status)`, `(vendor_profile_id, status)`, `(status, agreed_deadline_at)` |
+| `order_status_history` | Immutable audit log of order status transitions | FK `order_id` (RESTRICT), FK `actor_user_id` (SET NULL), index on `created_at` |
+| `order_milestones` | Vendor progress milestones for an order | FK `order_id` (CASCADE) |
+| `order_deadline_changes` | Controlled deadline extension requests preserving `previous_deadline_at` | FK `order_id` (RESTRICT), status `PENDING`/`APPROVED`/`REJECTED` |
+| `order_cancellation_requests` | Client/vendor cancellation requests reviewed by admin | FK `order_id` (RESTRICT), status `PENDING`/`APPROVED`/`REJECTED` |
+| `order_disputes` | Dispute records with admin-only `admin_notes` column | FK `order_id` (RESTRICT), index on `status` |
+| `order_logistics` | Physical material pickup/delivery coordination | UNIQUE `order_id` (1:1), index on `status`, proof ref string fields (no uploads) |
+| `order_logistics_history` | Immutable history of logistics status updates | FK `logistics_id` (RESTRICT), FK `order_id` (RESTRICT) |
+| `order_internal_notes` | Strictly ADMIN-only internal operational notes | FK `order_id` (CASCADE); never serialized to clients or vendors |

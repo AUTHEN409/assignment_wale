@@ -63,3 +63,14 @@ npm run dev
 - [Security Baseline](docs/SECURITY.md)
 - [Cumulative Project Review](PROJECT_REVIEW.md)
 - [AWS Infrastructure Prep](infrastructure/README.md)
+
+
+## Phase 6 — Order Management System
+
+- Automatic, idempotent order creation upon accepting a valid quotation (`0005_phase6_orders`).
+- Centralized order lifecycle state machine with immutable status history and deadline change approvals.
+- Client (`/client/orders`), Vendor (`/vendor/orders`), and Admin (`/admin/orders`) dashboards.
+- Physical material pickup/delivery coordination with role-gated address visibility and proof reference fields.
+- Cancellation requests, dispute resolution, and strictly admin-only internal notes.
+- Communication reference hooks (`conversation_reference_id`) prepared for Phase 7 chat (no chat or payments implemented in Phase 6).
+- See [docs/ORDER_MANAGEMENT_ARCHITECTURE.md](docs/ORDER_MANAGEMENT_ARCHITECTURE.md) and [PROJECT_REVIEW.md](PROJECT_REVIEW.md) for full details.

@@ -33,6 +33,7 @@ export function DashboardPlaceholder({
           { label: "My Profile", href: "/client/profile", icon: "users" as const },
           { label: "Edit Profile", href: "/client/profile/edit", icon: "orders" as const },
           { label: "Quotations", href: "/client/quotations", icon: "orders" as const },
+          { label: "Orders", href: "/client/orders", icon: "orders" as const },
         ]
       : portal === "vendor"
         ? [
@@ -40,10 +41,12 @@ export function DashboardPlaceholder({
             { label: "Vendor Profile", href: "/vendor/profile", icon: "users" as const },
             { label: "Pricing", href: "/vendor/pricing", icon: "orders" as const },
             { label: "Quotations", href: "/vendor/quotations", icon: "orders" as const },
+            { label: "Orders", href: "/vendor/orders", icon: "orders" as const },
             { label: "Verification", href: "/vendor/profile/verification", icon: "shield" as const },
           ]
         : [
             { label: "Overview", href: "/admin", icon: "dashboard" as const, active: true },
+            { label: "Orders", href: "/admin/orders", icon: "orders" as const },
             { label: "Pricing Policies", href: "/admin/pricing", icon: "shield" as const },
           ];
 

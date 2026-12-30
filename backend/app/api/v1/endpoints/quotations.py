@@ -32,6 +32,7 @@ from app.schemas.pricing import (
     QuotationRequestResponse,
     VendorQuoteCreate,
 )
+from app.services.orders import create_order_from_accepted_quotation
 from app.services.pricing import (
     expire_stale_quotes,
     get_or_create_policy,
@@ -299,6 +300,13 @@ def accept_quote(
         previous_status=prev_req_status,
         new_status=QuotationRequestStatus.ACCEPTED.value,
         reason="Client accepted quotation.",
+    )
+    # Phase 6: Automatically create exactly one Order atomically with quote acceptance.
+    create_order_from_accepted_quotation(
+        db,
+        quote=quote,
+        req_obj=req_obj,
+        actor_user_id=ctx.user.id,
     )
     db.commit()
     loaded = _load_request(db, req_obj.id)

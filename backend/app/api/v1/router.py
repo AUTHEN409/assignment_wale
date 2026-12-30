@@ -3,12 +3,14 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    admin_orders,
     admin_pricing,
     admin_verifications,
     auth,
     client_profile,
     health,
     media,
+    orders,
     portals,
     pricing,
     quotations,
@@ -28,3 +30,5 @@ api_v1_router.include_router(writers.router)
 api_v1_router.include_router(pricing.router)
 api_v1_router.include_router(quotations.router)
 api_v1_router.include_router(admin_pricing.router)
+api_v1_router.include_router(orders.router)
+api_v1_router.include_router(admin_orders.router)
