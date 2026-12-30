@@ -21,6 +21,14 @@ from app.models.chat import (
     OrderFileRecord,
     OrderMessage,
 )
+from app.models.location import LocationAuditEvent, ServiceArea
+from app.models.manual_payment import (
+    ManualPayment,
+    ManualPaymentMethod,
+    ManualPaymentSettings,
+    ManualPaymentStatus,
+    PaymentStatusHistory,
+)
 from app.models.order import (
     DisputeStatus,
     LogisticsStatus,
@@ -80,7 +88,12 @@ __all__ = [
     "EmailVerificationToken",
     "FileScanStatus",
     "LanguageProficiency",
+    "LocationAuditEvent",
     "LogisticsStatus",
+    "ManualPayment",
+    "ManualPaymentMethod",
+    "ManualPaymentSettings",
+    "ManualPaymentStatus",
     "MediaFile",
     "MediaPurpose",
     "OAuthAccount",
@@ -100,6 +113,7 @@ __all__ = [
     "OrderStatus",
     "OrderStatusHistory",
     "PasswordResetToken",
+    "PaymentStatusHistory",
     "PlatformPricingPolicy",
     "PolicyScope",
     "PricingAuditLog",
@@ -113,6 +127,7 @@ __all__ = [
     "ReviewDecisionStatus",
     "RoleName",
     "SampleType",
+    "ServiceArea",
     "ServiceCategory",
     "User",
     "UserRole",

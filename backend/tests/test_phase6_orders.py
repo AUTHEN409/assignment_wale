@@ -43,6 +43,8 @@ def order_env() -> Generator[tuple[TestClient, sessionmaker[Session], Settings],
         log_level="WARNING",
         jwt_secret_key="test-secret-key-with-at-least-32-characters-long!",
         cookie_secure=False,
+        # Phase 6 lifecycle tests run independently of Phase 8 manual payment approval.
+        payment_require_before_work=False,
         rate_limit_register_max=50,
         rate_limit_login_max=50,
         rate_limit_pricing_estimate_max=50,
@@ -168,6 +170,10 @@ def _create_accepted_order(
             "complexity_level": "BASIC",
             "deadline_at": deadline_at,
             "additional_instructions": "Include neat diagrams.",
+            "service_address": "12 Vijay Nagar Square, Scheme 54",
+            "service_city": "Indore",
+            "service_state": "Madhya Pradesh",
+            "service_pin_code": "452010",
         },
     )
     assert qreq.status_code == 201, qreq.text

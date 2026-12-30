@@ -212,6 +212,15 @@ class VendorProfile(Base):
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     max_workload_preference: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Phase 8 Writer service location (exact home address is never exposed publicly)
+    service_city: Mapped[str | None] = mapped_column(String(80), index=True, nullable=True)
+    service_areas: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    service_pin_codes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    service_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    service_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    accepts_in_person: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    accepts_remote: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
     # Verification status (NEVER directly editable by vendor)
     status: Mapped[str] = mapped_column(
         String(32), default=VendorProfileStatus.DRAFT.value, nullable=False

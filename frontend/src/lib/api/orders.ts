@@ -150,6 +150,9 @@ export interface OrderSummary {
   platform_commission_amount?: string;
   writer_expected_earnings?: string;
   status: OrderStatus;
+  payment_status?: string;
+  service_city?: string | null;
+  service_pin_code?: string | null;
   progress_percentage: number;
   agreed_deadline_at: string;
   is_overdue: boolean;

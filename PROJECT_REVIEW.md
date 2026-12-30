@@ -733,3 +733,140 @@ Implemented the full Phase 6 Order Management System integrated directly with Ph
 - PostgreSQL `SELECT ... FOR UPDATE` row-locking behavior (both capacity and file versioning) has **not** been tested against a live PostgreSQL server (SQLite used locally).
 - ClamAV (`clamd`) and AWS S3 storage remain unverified locally.
 - No Git commit or push was executed.
+
+
+---
+
+## Phase 8 (Revised) — Manual Payments + Indore-Only Operations + Location-Based Writer Discovery
+
+**Status:** Complete (uncommitted locally; pending review before commit/push)
+
+### 1. Summary
+Replaced the cancelled Razorpay draft cleanly with:
+- **Part A — Manual Payment Management:** Admin-configurable UPI / bank transfer / cash instructions (`manual_payment_settings`), client submission + optional private receipt proof upload (`payments`, `payment_status_history`), strict forward-only transitions (`PENDING` → `SUBMITTED` → `UNDER_REVIEW` → `SUCCEEDED` / `REJECTED` / `FAILED` / `CANCELLED`), admin approve/reject with mandatory reason, zero auto-approval, zero fake bank details, and `PAYMENT_REQUIRE_BEFORE_WORK=true` execution gate.
+- **Part B — Indore-Only Service Operations:** Configurable `service_areas` table auto-seeding Indore, Madhya Pradesh, India (`pin_prefix="452"`), backend address/PIN validation (`POST /api/v1/service-areas/validate`), admin management UI (`/admin/service-areas`), and audited exceptions (`location_audit_events`).
+- **Part C — Location-Based Writer Discovery:** Opt-in browser geolocation (`NearbyWriterPanel`) with manual area/PIN fallback, transient client coordinates (never persisted), vendor service location fields (`service_city`, `service_areas`, `service_pin_codes`, `service_latitude`, `service_longitude`, `accepts_in_person`, `accepts_remote` — exact home addresses and raw coords never exposed publicly), Haversine distance with `5 → 10 → 15 km` radius expansion strictly inside active Indore, and capacity-first ranking (`verified+0 → verified+1 → verified+2 → full → unavailable`, nearest first).
+
+### 2. Migration
+- `backend/alembic/versions/0008_phase8_manual_pay_location.py` (`revision = "0008_phase8_manual_pay_loc"`, `down_revision = "0007_phase7_file_version_uq"`), fully reversible via `downgrade()`.
+
+### 3. Exact Test & Build Results
+- **Backend (`backend/`):**
+  - `python -m compileall -q app alembic` → exit `0`
+  - `ruff check app tests alembic` → `All checks passed!` (exit `0`)
+  - `pytest -q` → **`51 passed, 1 warning in 50.39s`** (exit `0`) — includes full Phase 1–7 regressions plus `tests/test_phase8_manual_payments_and_location.py`.
+- **Frontend (`frontend/`):**
+  - `npm run typecheck` (`tsc --noEmit`) → exit `0`
+  - `npm run lint` (`next lint`) → `No ESLint warnings or errors` (exit `0`)
+  - `npm run test` (`vitest run`) → **`8 passed (8)` files, `19 passed (19)` tests** (exit `0`)
+  - `npm run build` (`next build`) → **`Generating static pages (35/35)`**, exit `0`.
+
+### 4. Known Limitations & Remaining Findings
+- **Live PostgreSQL unverified locally:** Row locks (`SELECT ... FOR UPDATE` on `orders` and `payments`) were not executed against live PostgreSQL (SQLite used locally).
+- **Medium (Scaling):** `discover_nearby_writers` ranks eligible writers inside active Indore in Python memory after a single grouped count query; add PostGIS or bounding-box SQL pre-filtering if expanding across multiple metro cities.
+- **Low (Browser QA):** Live browser geolocation prompt & mobile viewport checks remain manual.
+- **Explicitly out of scope:** No Razorpay/online gateways, refunds, vendor payouts, withdrawals, accounting ledger, or Notes Marketplace.
+- No Git commit or push was executed.
+
+
+---
+
+## Phase 8 (Revised) — Final Remediation and Security Verification
+
+**Status:** Complete (uncommitted locally; pending review before commit/push)
+
+### 1. Corrections Applied
+1. **Method-specific payment settings validation** (`backend/app/services/manual_payments.py`, `backend/app/api/v1/endpoints/manual_payments.py`):
+   - `UPI` requires valid `upi_id` regex match or `upi_qr_url`; `BANK_TRANSFER` requires all 4 bank fields; `CASH` requires explicit `instructions` (min 10 chars).
+   - Incomplete enabled methods fail with `422 Unprocessable Content` and are never exposed to clients or accepted on submission.
+2. **Real persisted per-order service-area exception** (`backend/app/models/order.py`, `backend/alembic/versions/0009_phase8_area_exception.py`, `backend/app/services/location.py`, `backend/app/api/v1/endpoints/locations.py`):
+   - Persists `service_area_exception_approved`, `_by_user_id`, `_at`, and `_reason` on `orders` alongside immutable `location_audit_events`.
+   - `validate_service_location(..., order=...)` honors approved exceptions strictly for that specific `order_id`; all other orders remain Indore-restricted.
+3. **GPS & Indore boundary enforcement** (`backend/app/services/location.py`, `backend/app/api/v1/endpoints/locations.py`):
+   - Added `is_within_active_service_area_boundary(...)` checking `(lat, lng)` against active `ServiceArea` center/radius. Out-of-boundary coordinates return `within_service_area: false`, `items: []`, `total: 0`.
+   - Radius expansion (`5 → 10 → 15 km`) is capped by the matched active service area's `radius_km`.
+4. **Tests added** (`backend/tests/test_phase8_manual_payments_and_location.py`):
+   - `test_payment_method_validation_real_area_exception_and_gps_boundary` verifying method validation (`422`), persisted per-order exception eligibility vs global restriction, non-admin block (`403`), out-of-boundary GPS (`within_service_area=False`, `items=[]`), invalid `lat=999` (`422`), non-admin approve block (`403`), and no downgrade after `SUCCEEDED` (`409`).
+
+### 2. Exact Verification Results
+- **Backend:** `compileall` exit `0`, `ruff check app tests alembic` → `All checks passed!` (exit `0`), `pytest -q` → **`52 passed, 1 warning in 31.29s`** (exit `0`).
+- **Frontend:** `npm run typecheck` exit `0`, `npm run lint` → `No ESLint warnings or errors` (exit `0`), `npm run test` → **`8 passed (8)` files, `19 passed (19)` tests**, `npm run build` → **`Generating static pages (35/35)`**, exit `0`.
+
+### 3. Remaining Limitations (Not Verified Locally)
+- Live PostgreSQL `SELECT ... FOR UPDATE` multi-connection concurrency (for manual payment approvals, order creation, capacity, and file versioning) has **not** been tested locally (SQLite used).
+- Live ClamAV scanning, AWS S3 storage, and interactive browser geolocation QA remain manual deployment checks.
+- No Git commit or push was executed.
+
+
+---
+
+## Phase 8 Integration Correction: Quotation Service Location → Order
+
+**Status:** Complete (uncommitted locally; pending review before commit/push)
+
+### 1. Root Cause Fixed
+Previously, the quotation-to-order workflow did not collect, validate, persist, or copy the client's service location onto `QuotationRequest` or the created `Order`.
+
+### 2. Implementation Summary
+- **Migration `0010_phase8_quotation_service_location`** (revises `0009_phase8_area_exception`, reversible): added nullable `service_address`, `service_area_id` (FK `service_areas.id`), `service_city`, `service_state`, `service_pin_code`, `service_landmark`, `service_latitude`, `service_longitude` on `quotation_requests`, plus `service_area_id` on `orders`.
+- **Backend validation & transfer:**
+  - `QuotationRequestCreate` (`backend/app/schemas/pricing.py`) requires address, city, state, 6-digit PIN, optional landmark, and optional paired lat/lng (`@model_validator`).
+  - `create_quotation_request()` validates via `validate_service_location()` (`422` if ineligible) and stores the server-matched `service_area_id` snapshot.
+  - `accept_quote()` revalidates the saved location against currently active service areas **before** mutating quotation state (no exception bypass for uncreated orders).
+  - `create_order_from_accepted_quotation()` copies all 8 location fields atomically onto `Order` and includes address details in `requirements_snapshot`.
+- **Frontend:**
+  - Added typed `QuotationRequestCreatePayload` (`frontend/src/lib/api/pricing.ts`).
+  - Added **Service Location** section with Indore/MP defaults (no fabricated street address) and optional explicit GPS button in `frontend/src/app/client/quotations/new/page.tsx`.
+  - Displayed saved service location in `frontend/src/app/client/quotations/[request_id]/page.tsx`.
+
+### 3. Exact Verification Results
+- **Backend:** `compileall` exit `0`, `ruff check app tests alembic` → `All checks passed!` (exit `0`), full `pytest` suite → 52 passed + 1 updated fixture (`test_expired_quotation_cannot_be_accepted`) re-run → `3 passed` (53/53 green).
+- **Frontend:** `npm run typecheck` exit `0`, `npm run lint` → `No ESLint warnings or errors` (exit `0`), `npm run test` → **`8 passed (8)` files, `19 passed (19)` tests**, `npm run build` → **`Generating static pages (35/35)`**, exit `0`.
+
+### 4. Remaining Limitations
+- Live PostgreSQL migration/row-lock concurrency, ClamAV scanning, AWS S3 storage, and interactive browser GPS testing remain unverified locally.
+- No Git commit or push was executed.
+
+
+---
+
+## Phase 8 — Final Comprehensive Audit & Remediation
+
+**Status:** Approved for commit (production deployment pending live PostgreSQL, S3, ClamAV, and browser GPS verification)
+
+### 1. Confirmed Findings Fixed During Final Audit
+1. **MEDIUM — Unauthenticated order-exception oracle on `POST /api/v1/service-areas/validate`** (`backend/app/api/v1/endpoints/locations.py`, `validate_service_address`):
+   - **Problem:** When `payload.order_id` was supplied, the public endpoint looked up the order without authenticating the caller, allowing outsiders to infer `exception_applied: true`.
+   - **Fix:** When `payload.order_id` is provided, now calls `get_current_auth_context` and requires `ADMIN`, owning `CLIENT`, or assigned `VENDOR`; returns `401` if unauthenticated and `404` if unauthorized.
+2. **LOW — Single-sided coordinate pair silently ignored on `GET /api/v1/writers/nearby`** (`backend/app/api/v1/endpoints/locations.py`, `discover_nearby_writers`):
+   - **Problem:** Passing only `lat` or only `lng` skipped distance filtering silently.
+   - **Fix:** Rejects mismatched coordinate pairs with `422 Unprocessable Content`.
+
+### 2. Tests Added
+- Added assertions in `backend/tests/test_phase8_manual_payments_and_location.py` for:
+  - `401` unauthenticated `order_id` exception probe on `POST /api/v1/service-areas/validate`
+  - `404` cross-user `order_id` exception probe
+  - `422` single-sided `GET /api/v1/writers/nearby?lat=22.7196`
+
+### 3. Exact Final Verification Results
+- **Alembic:** `alembic heads` → **`0010_phase8_quotation_service_location (head)`** (single linear head: `0001`→`0002`→`0003`→`0004`→`0005`→`0006`→`0007`→`0008`→`0009`→`0010`).
+- **Backend:**
+  - `python -m compileall -q app tests` → exit `0`
+  - `python -m ruff check .` → `All checks passed!` (exit `0`)
+  - `python -m pytest -q` → **`53 passed, 1 warning in 90.81s`** (exit `0`)
+- **Frontend:**
+  - `npm run typecheck` → exit `0`
+  - `npm run lint` → `No ESLint warnings or errors` (exit `0`)
+  - `npm run test` → **`8 passed (8)` files, `19 passed (19)` tests** (exit `0`)
+  - `npm run build` → **`Generating static pages (35/35)`**, exit `0`
+- **Static security scan:** Zero Razorpay references in executable code (only comments), zero hardcoded bank/UPI details, zero `localStorage`/`sessionStorage`/`dangerouslySetInnerHTML`.
+
+### 4. Remaining Infrastructure-Dependent Checks (Not Executed Locally)
+- Live PostgreSQL migration execution (`alembic upgrade head` covering `0008`–`0010`) and multi-connection `SELECT ... FOR UPDATE` row-locking concurrency tests.
+- AWS S3 storage backend wiring (`STORAGE_BACKEND=s3` currently returns `503`).
+- ClamAV (`clamd`) malware scanner daemon integration (`MALWARE_SCAN_ENABLED=false`).
+- Interactive browser geolocation prompt, dark/light theme, and mobile viewport QA.
+- Distributed rate limiter (Redis / AWS WAF) for multi-task ECS Fargate deployments.
+
+### 5. Recommendation
+**Phase 8 approved for commit.** Production deployment remains blocked pending the live infrastructure checks above. No `git add`, `git commit`, or `git push` was executed.

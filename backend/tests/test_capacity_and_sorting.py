@@ -415,6 +415,10 @@ def test_api_fourth_order_rejected_atomically_and_admin_endpoints(
             complexity_level="BASIC",
             deadline_at=datetime.now(UTC) + timedelta(days=5),
             status=QuotationRequestStatus.QUOTED.value,
+            service_address="12 Vijay Nagar Square, Scheme 54",
+            service_city="Indore",
+            service_state="Madhya Pradesh",
+            service_pin_code="452010",
         )
         db.add(qr4)
         db.flush()

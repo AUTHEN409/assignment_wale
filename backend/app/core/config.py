@@ -102,6 +102,19 @@ class Settings(BaseSettings):
     rate_limit_chat_send_window_seconds: int = Field(default=60, ge=1)
     rate_limit_order_upload_max: int = Field(default=15, ge=1)
     rate_limit_order_upload_window_seconds: int = Field(default=300, ge=1)
+    rate_limit_payment_submit_max: int = Field(default=10, ge=1)
+    rate_limit_payment_submit_window_seconds: int = Field(default=300, ge=1)
+    rate_limit_nearby_search_max: int = Field(default=60, ge=1)
+    rate_limit_nearby_search_window_seconds: int = Field(default=60, ge=1)
+
+    # Phase 8 (Revised) Manual Payments & Indore-Only Service Operations
+    payment_require_before_work: bool = Field(
+        default=True,
+        description="Require admin-approved order.payment_status == SUCCEEDED before work starts",
+    )
+    max_payment_proof_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
+    default_service_city: str = Field(default="Indore")
+    nearby_radii_km: str = Field(default="5,10,15")
 
     # Media Storage (local dev backend; replaceable with AWS S3)
     storage_backend: Literal["local", "s3"] = Field(default="local")

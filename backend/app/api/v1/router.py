@@ -10,6 +10,8 @@ from app.api.v1.endpoints import (
     chat,
     client_profile,
     health,
+    locations,
+    manual_payments,
     media,
     orders,
     portals,
@@ -27,6 +29,8 @@ api_v1_router.include_router(media.router)
 api_v1_router.include_router(client_profile.router)
 api_v1_router.include_router(vendor_profile.router)
 api_v1_router.include_router(admin_verifications.router)
+# Register locations BEFORE writers so /writers/nearby matches before /writers/{vendor_id}.
+api_v1_router.include_router(locations.router)
 api_v1_router.include_router(writers.router)
 api_v1_router.include_router(pricing.router)
 api_v1_router.include_router(quotations.router)
@@ -34,3 +38,4 @@ api_v1_router.include_router(admin_pricing.router)
 api_v1_router.include_router(orders.router)
 api_v1_router.include_router(admin_orders.router)
 api_v1_router.include_router(chat.router)
+api_v1_router.include_router(manual_payments.router)

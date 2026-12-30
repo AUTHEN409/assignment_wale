@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 PricingModelLiteral = Literal["FIXED", "PER_PAGE", "PER_WORD", "PER_HOUR", "CUSTOM_QUOTE"]
 WorkModeLiteral = Literal["DIGITAL", "HANDWRITTEN", "BOTH"]
@@ -201,6 +201,25 @@ class QuotationRequestCreate(BaseModel):
     additional_instructions: str | None = Field(default=None, max_length=4000)
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=120)
 
+    # Required actual service location (Indore-only eligibility validated server-side)
+    service_address: str = Field(..., min_length=5, max_length=500)
+    service_city: str = Field(..., min_length=2, max_length=80)
+    service_state: str = Field(..., min_length=2, max_length=80)
+    service_pin_code: str = Field(..., pattern=r"^\d{6}$")
+    service_landmark: str | None = Field(default=None, max_length=160)
+    service_latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    service_longitude: Decimal | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def validate_coordinate_pair(self) -> QuotationRequestCreate:
+        has_lat = self.service_latitude is not None
+        has_lng = self.service_longitude is not None
+        if has_lat != has_lng:
+            raise ValueError(
+                "Both service_latitude and service_longitude must be provided together."
+            )
+        return self
+
 
 class VendorQuoteCreate(BaseModel):
     pricing_model: PricingModelLiteral = "CUSTOM_QUOTE"
@@ -274,6 +293,14 @@ class QuotationRequestResponse(BaseModel):
     complexity_level: str
     deadline_at: datetime
     additional_instructions: str | None
+    service_address: str | None = None
+    service_area_id: uuid.UUID | None = None
+    service_city: str | None = None
+    service_state: str | None = None
+    service_pin_code: str | None = None
+    service_landmark: str | None = None
+    service_latitude: Decimal | None = None
+    service_longitude: Decimal | None = None
     estimated_snapshot: dict[str, Any] | None
     status: str
     accepted_quote_id: uuid.UUID | None

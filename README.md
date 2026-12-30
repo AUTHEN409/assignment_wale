@@ -83,3 +83,17 @@ npm run dev
 - Private file uploads extending Phase 3 `StorageBackend` with extension/MIME/magic-byte validation, UUID keys, duplicate filename versioning, SHA-256 checksums, and safe `Content-Disposition: attachment` downloads.
 - Honest malware scanning hook (`PENDING_SCAN` when unconfigured; ClamAV socket client ready for production).
 - See [docs/CHAT_ARCHITECTURE.md](docs/CHAT_ARCHITECTURE.md), [docs/FILE_MANAGEMENT_ARCHITECTURE.md](docs/FILE_MANAGEMENT_ARCHITECTURE.md), and [PROJECT_REVIEW.md](PROJECT_REVIEW.md).
+
+
+## Phase 8 (Revised) — Manual Payments, Indore Operations & Nearby Discovery
+
+- **Manual Payments (No Online Gateways):** Admin-configurable UPI/bank/cash instructions, client submissions + private receipt proof, and admin-only verification (`SUBMITTED` → `UNDER_REVIEW` → `SUCCEEDED` / `REJECTED`).
+- **Indore-Only Service Area:** Configurable `service_areas` seeded with Indore, Madhya Pradesh, India (`pin_prefix="452"`), backend validation, and audited exceptions.
+- **Nearby Writer Discovery:** Opt-in browser geolocation + manual area/PIN fallback, transient coordinates, Haversine `5 → 10 → 15 km` expansion inside Indore, and capacity-first ranking.
+- See [docs/PAYMENT_ARCHITECTURE.md](docs/PAYMENT_ARCHITECTURE.md), [docs/LOCATION_DISCOVERY_ARCHITECTURE.md](docs/LOCATION_DISCOVERY_ARCHITECTURE.md), and [PROJECT_REVIEW.md](PROJECT_REVIEW.md).
+
+
+## Phase 8 Integration Correction — Quotation Service Location → Order
+
+- Clients must submit a validated Indore service location (`service_address`, `service_city`, `service_state`, `service_pin_code`, optional landmark/GPS) when creating a quotation request (`0010_phase8_quotation_service_location`).
+- Acceptance revalidates the stored location against active service areas and atomically copies all 8 location snapshot fields onto the created `Order`.

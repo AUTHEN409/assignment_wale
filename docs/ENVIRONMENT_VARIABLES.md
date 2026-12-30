@@ -58,3 +58,15 @@ Server-side only. Never exposed to the frontend bundle.
 | `MALWARE_SCAN_ENABLED` | `false` | Enable ClamAV (`clamd`) TCP scanning |
 | `MALWARE_SCAN_HOST` / `MALWARE_SCAN_PORT` | `None` / `3310` | ClamAV daemon host and port |
 | `FILE_ALLOW_UNSCANNED_DOWNLOADS` | `false` | Non-production opt-in only; ignored when `APP_ENV=production` |
+
+
+## Phase 8 (Revised) — Manual Payments & Location Variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PAYMENT_REQUIRE_BEFORE_WORK` | `true` | Blocks `vendor_start_order` until admin verifies manual payment (`SUCCEEDED`) |
+| `MAX_PAYMENT_PROOF_BYTES` | `10485760` (10 MB) | Maximum receipt/proof file size |
+| `RATE_LIMIT_PAYMENT_SUBMIT_MAX` / `_WINDOW_SECONDS` | `10` / `300` | Per-user manual payment submission limit |
+| `DEFAULT_SERVICE_CITY` | `Indore` | Initial active operational city |
+| `NEARBY_RADII_KM` | `5,10,15` | Configurable Haversine expansion radii |
+| `RATE_LIMIT_NEARBY_SEARCH_MAX` / `_WINDOW_SECONDS` | `60` / `60` | Per-IP nearby discovery limit |

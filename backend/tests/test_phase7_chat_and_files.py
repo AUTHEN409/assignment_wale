@@ -157,6 +157,10 @@ def _setup_order(client: TestClient) -> str:
             "page_count": 3,
             "complexity_level": "BASIC",
             "deadline_at": (datetime.now(UTC) + timedelta(days=3)).isoformat(),
+            "service_address": "12 Vijay Nagar Square, Scheme 54",
+            "service_city": "Indore",
+            "service_state": "Madhya Pradesh",
+            "service_pin_code": "452010",
         },
     )
     assert qreq.status_code == 201, qreq.text

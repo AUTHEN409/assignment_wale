@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 
 import { OrderChatPanel } from "@/components/chat/order-chat-panel";
+import { ManualPaymentPanel } from "@/components/payments/manual-payment-panel";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { OrderTimeline } from "@/components/orders/order-timeline";
 import { ProfileShell } from "@/components/profiles/profile-shell";
@@ -356,6 +357,15 @@ export default function ClientOrderDetailPage() {
               <OrderTimeline history={order.status_history} />
             </CardContent>
           </Card>
+
+          <ManualPaymentPanel
+            orderId={order.id}
+            amount={order.agreed_amount}
+            currency={order.currency}
+            orderStatus={order.status}
+            orderPaymentStatus={order.payment_status ?? "PENDING"}
+            onPaymentUpdated={() => void loadOrder()}
+          />
 
           <OrderChatPanel orderId={order.id} role="CLIENT" />
 

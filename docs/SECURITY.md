@@ -88,3 +88,26 @@
 - **Concurrent file versioning:** Parent `orders` row lock (`FOR UPDATE` on PostgreSQL only) + DB `UNIQUE` constraint `uq_order_files_order_cat_name_version` prevent duplicate logical version allocation.
 - **Storage/DB atomicity:** Newly saved UUID storage objects are cleaned up best-effort on DB failure; existing file objects are never deleted. Audit creation remains inside the same DB transaction.
 - **Live infra caveats:** PostgreSQL row locking, ClamAV (`clamd`) scanning, and AWS S3 storage remain unverified locally.
+
+
+## Phase 8 (Revised) — Manual Payment & Location Security Controls
+
+- **Admin-only payment approval:** Clients/vendors cannot approve payments; uploading proof never marks an order paid.
+- **Proof privacy:** Receipt proofs use private UUID storage keys (never returned) and allow downloads strictly by owning client or `ADMIN` (`404` for vendors/outsiders).
+- **Orphan proof cleanup:** If DB save fails after saving proof, newly uploaded proof is deleted best-effort.
+- **Location privacy:** Browser geolocation is opt-in only, never persisted, never logged unnecessarily, and raw writer lat/lng are never returned in public nearby search responses.
+- **Backend service-area authority:** Indore eligibility is validated server-side against `service_areas`; admin changes and exceptions are audited in `location_audit_events`.
+
+
+## Phase 8 Revised — Final Remediation Security Controls
+- Incomplete payment instructions are rejected at admin save time (`422`) and never exposed to clients.
+- Per-order service-area exceptions require `ADMIN` role, CSRF, and mandatory reason, and never create a global bypass.
+- Out-of-boundary GPS coordinates never return nearby Indore writers.
+- Once a manual payment reaches `SUCCEEDED`, subsequent rejection/downgrade attempts fail with `409 Conflict`.
+
+
+## Phase 8 Integration Correction — Location Privacy & Atomicity
+- Client-supplied `service_area_id` is ignored/not accepted on `QuotationRequestCreate`; `service_area_id` is always derived server-side from `validate_service_location(...)`.
+- Coordinate pairs must be supplied together and stay within valid lat/lng bounds.
+- Disabling a service area between quotation creation and acceptance blocks order creation cleanly without mutating quotation state.
+- Public marketplace endpoints never expose client service addresses or coordinates.

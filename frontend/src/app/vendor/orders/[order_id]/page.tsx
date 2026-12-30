@@ -138,9 +138,20 @@ export default function VendorOrderDetailPage() {
                 </p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">Progress</p>
+                <p className="text-xs text-muted-foreground">Progress / Payment Status</p>
                 <p className="text-sm font-medium text-foreground">
-                  {order.progress_percentage}% complete
+                  {order.progress_percentage}% ·{" "}
+                  <Badge variant={order.payment_status === "SUCCEEDED" ? "default" : "outline"}>
+                    {order.payment_status === "SUCCEEDED"
+                      ? "Payment Verified"
+                      : order.payment_status === "SUBMITTED"
+                        ? "Payment Submitted"
+                        : order.payment_status === "UNDER_REVIEW"
+                          ? "Under Admin Verification"
+                          : order.payment_status === "REJECTED"
+                            ? "Payment Rejected"
+                            : "Awaiting Client Payment"}
+                  </Badge>
                 </p>
               </div>
             </CardContent>

@@ -297,6 +297,21 @@ class QuotationRequest(Base):
     deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     additional_instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # Phase 8 service-location snapshot (validated against active Indore service areas)
+    service_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    service_area_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("service_areas.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    service_city: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    service_state: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    service_pin_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    service_landmark: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    service_latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    service_longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+
     # Server-calculated estimate snapshot at submission time (immutable)
     estimated_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(

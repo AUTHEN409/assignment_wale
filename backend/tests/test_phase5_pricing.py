@@ -259,6 +259,10 @@ def test_full_quotation_lifecycle_snapshots_expiry_rbac_and_admin_policies(prici
         "complexity_level": "ADVANCED",
         "deadline_at": deadline,
         "idempotency_key": "idem-key-unique-001",
+        "service_address": "12 Vijay Nagar Square, Scheme 54",
+        "service_city": "Indore",
+        "service_state": "Madhya Pradesh",
+        "service_pin_code": "452010",
     }
     qreq1 = client.post("/api/v1/client/quotations", json=req_payload, headers=_csrf(client))
     assert qreq1.status_code == 201
@@ -403,6 +407,10 @@ def test_expired_quotation_cannot_be_accepted(pricing_env) -> None:
             "service_category_id": svc_id,
             "title": "Expiry Test Request",
             "deadline_at": (datetime.now(UTC) + timedelta(days=5)).isoformat(),
+            "service_address": "12 Vijay Nagar Square, Scheme 54",
+            "service_city": "Indore",
+            "service_state": "Madhya Pradesh",
+            "service_pin_code": "452010",
         },
         headers=_csrf(client),
     )

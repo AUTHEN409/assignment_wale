@@ -140,7 +140,37 @@ class Order(Base):
     status: Mapped[str] = mapped_column(
         String(40), default=OrderStatus.CONFIRMED.value, index=True, nullable=False
     )
+    payment_status: Mapped[str] = mapped_column(
+        String(24), default="PENDING", index=True, nullable=False
+    )
     progress_percentage: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Service location snapshot (Indore-only eligibility validated on backend)
+    service_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    service_area_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("service_areas.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    service_area: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    service_city: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    service_state: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    service_pin_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    service_landmark: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    service_latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    service_longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    # Explicit per-order admin service-area exception (never global)
+    service_area_exception_approved: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    service_area_exception_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    service_area_exception_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    service_area_exception_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     agreed_deadline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

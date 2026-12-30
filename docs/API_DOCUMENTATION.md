@@ -138,3 +138,34 @@ All mutations require `X-CSRF-Token` and HttpOnly session cookies. Unauthorized 
 - `GET /api/v1/vendor/orders/capacity` — Authenticated `VENDOR` live workload, active order count, max capacity (`3`), available slots, overdue count, upcoming deadlines, availability label, and acceptance status.
 - `GET /api/v1/admin/orders/writers/{vendor_id}/capacity` — `ADMIN` inspection of a writer's workload and capacity (`404` if `vendor_id` does not exist).
 - `POST /api/v1/admin/orders/writers/{vendor_id}/capacity-override-audit` — `ADMIN` + CSRF + mandatory min-10-char justification (`404` if `vendor_id` does not exist). **Audit-only:** records `ADMIN_CAPACITY_OVERRIDE_REQUEST_LOGGED` in `auth_audit_events` (`outcome="AUDIT_ONLY"`) and returns `status="audit_recorded_only"`, `override_executed=false`, `capacity_limit_enforced=true`. Does **not** bypass the hard 3-order limit.
+
+
+## Phase 8 (Revised) — Manual Payments, Service Areas & Nearby Discovery
+
+### Manual Payments (No Online Gateways)
+- `GET /api/v1/client/payment-instructions` — Approved public UPI/bank instructions.
+- `POST /api/v1/client/orders/{order_id}/payments` — Multipart manual submission + optional proof (rate-limited + CSRF; `503` if unconfigured).
+- `GET /api/v1/client/orders/{order_id}/payments`, `GET /api/v1/client/payments`, `GET /api/v1/client/payments/{payment_id}`.
+- `GET /api/v1/payments/{payment_id}/proof` — Private proof download (owning client or `ADMIN` only; `404` for vendors/outsiders).
+- `GET|PUT /api/v1/admin/payment-settings` (`ADMIN` only + CSRF).
+- `GET /api/v1/admin/payments`, `GET /api/v1/admin/payments/{payment_id}`.
+- `POST /api/v1/admin/payments/{payment_id}/mark-under-review`, `.../approve`, `.../reject` (mandatory reason).
+
+### Indore Service Areas & Nearby Discovery
+- `GET /api/v1/service-areas/active`, `POST /api/v1/service-areas/validate`.
+- `GET /api/v1/writers/nearby?lat=&lng=&area=&pin_code=` — Haversine nearby search (5→10→15 km strictly inside Indore, rate-limited).
+- `GET|PUT /api/v1/vendor/profile/service-location` (`VENDOR` + CSRF).
+- `GET|POST /api/v1/admin/service-areas`, `PATCH /api/v1/admin/service-areas/{area_id}`, `POST /api/v1/admin/orders/{order_id}/service-area-exception`, `GET /api/v1/admin/location-audit-events`.
+
+
+## Phase 8 Revised — Remediation Details
+- `PUT /api/v1/admin/payment-settings` now rejects incomplete enabled methods with `422`.
+- `POST /api/v1/admin/orders/{order_id}/service-area-exception` now persists per-order exception state on `orders` and returns `status: "approved"`, `service_area_exception_approved: true`, `approved_at`.
+- `POST /api/v1/service-areas/validate` accepts optional `order_id` and returns `exception_applied` when an approved per-order exception applies.
+- `GET /api/v1/writers/nearby` returns `within_service_area: false` and `items: []` when GPS coordinates fall outside active Indore boundaries.
+
+
+## Phase 8 Integration Correction — Quotation Location Fields
+- `POST /api/v1/client/quotations` requires `service_address`, `service_city`, `service_state`, `service_pin_code` (optional `service_landmark`, paired `service_latitude`/`service_longitude`). Rejects out-of-area or invalid locations with `422`.
+- `QuotationRequestResponse` exposes the saved location snapshot strictly to the owning client, selected vendor, and admins.
+- `POST /api/v1/client/quotations/{request_id}/quotes/{quote_id}/accept` revalidates the stored location against active service areas before mutating quote/order state.

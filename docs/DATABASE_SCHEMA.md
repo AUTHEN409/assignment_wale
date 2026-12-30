@@ -110,3 +110,23 @@ Revises `0005_phase6_orders`. Fully reversible via `downgrade()`.
 ## Migration `0007_phase7_file_version_uq` (Revises `0006_phase7_chat_files`)
 - Adds unique constraint `uq_order_files_order_cat_name_version` on `order_file_records (order_id, category, original_filename, version_number)`.
 - Fully reversible via `downgrade()`.
+
+
+## Phase 8 (Revised) — Manual Payments & Location Tables (Migration `0008_phase8_manual_pay_loc`)
+
+Revises `0007_phase7_file_version_uq`. Fully reversible via `downgrade()`.
+
+- Added to `orders`: `payment_status`, `service_address`, `service_area`, `service_city`, `service_state`, `service_pin_code`, `service_landmark`, `service_latitude`, `service_longitude`.
+- Added to `vendor_profiles`: `service_city`, `service_areas`, `service_pin_codes`, `service_latitude`, `service_longitude`, `accepts_in_person`, `accepts_remote`.
+- New tables: `manual_payment_settings`, `payments` (UNIQUE `transaction_reference`, `proof_storage_key`, CHECK `amount > 0`), `payment_status_history`, `service_areas`, `location_audit_events`.
+
+
+## Migration `0009_phase8_area_exception` (Revises `0008_phase8_manual_pay_loc`)
+- Adds to `orders`: `service_area_exception_approved` (`Boolean`, default `false`), `service_area_exception_by_user_id` (FK `users.id`), `service_area_exception_at` (`DateTime(tz)`), `service_area_exception_reason` (`Text`).
+- Fully reversible via `downgrade()`.
+
+
+## Migration `0010_phase8_quotation_service_location` (Revises `0009_phase8_area_exception`)
+- Added to `quotation_requests`: `service_address`, `service_area_id` (nullable FK → `service_areas.id`, indexed), `service_city`, `service_state`, `service_pin_code`, `service_landmark`, `service_latitude`, `service_longitude`.
+- Added to `orders`: `service_area_id` (nullable FK → `service_areas.id`, indexed).
+- All columns are nullable for backward compatibility with historical records. Fully reversible via `downgrade()`.

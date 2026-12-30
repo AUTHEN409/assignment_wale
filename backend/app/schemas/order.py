@@ -262,6 +262,9 @@ class OrderSummaryBase(BaseModel):
     currency: str
     agreed_amount: Decimal
     status: str
+    payment_status: str = "PENDING"
+    service_city: str | None = None
+    service_pin_code: str | None = None
     progress_percentage: int
     agreed_deadline_at: datetime
     is_overdue: bool

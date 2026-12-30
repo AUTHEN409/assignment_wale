@@ -25,6 +25,7 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
           { label: "Edit Profile", href: "/client/profile/edit", icon: "orders" as const, active: pathname === "/client/profile/edit" },
           { label: "Quotations", href: "/client/quotations", icon: "orders" as const, active: pathname.startsWith("/client/quotations") },
           { label: "Orders", href: "/client/orders", icon: "orders" as const, active: pathname.startsWith("/client/orders") },
+          { label: "Payments", href: "/client/payments", icon: "orders" as const, active: pathname.startsWith("/client/payments") },
           { label: "Find Writers", href: "/writers", icon: "users" as const, active: false },
         ]
       : portal === "vendor"
@@ -45,6 +46,8 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
         : [
             { label: "Overview", href: "/admin", icon: "dashboard" as const, active: pathname === "/admin" },
             { label: "Orders", href: "/admin/orders", icon: "orders" as const, active: pathname.startsWith("/admin/orders") },
+            { label: "Payments", href: "/admin/payments", icon: "shield" as const, active: pathname.startsWith("/admin/payments") },
+            { label: "Service Areas", href: "/admin/service-areas", icon: "orders" as const, active: pathname.startsWith("/admin/service-areas") },
             { label: "Pricing Policies", href: "/admin/pricing", icon: "shield" as const, active: pathname === "/admin/pricing" },
           ];
 

@@ -94,6 +94,28 @@ export interface QuotationStatusHistory {
   created_at: string;
 }
 
+export interface QuotationRequestCreatePayload {
+  vendor_id: string;
+  service_category_id: string;
+  title: string;
+  subject?: string | null;
+  work_mode: RequestWorkMode;
+  page_count?: number | null;
+  word_count?: number | null;
+  estimated_hours?: string | null;
+  complexity_level: ComplexityLevel;
+  deadline_at: string;
+  additional_instructions?: string | null;
+  idempotency_key?: string | null;
+  service_address: string;
+  service_city: string;
+  service_state: string;
+  service_pin_code: string;
+  service_landmark?: string | null;
+  service_latitude?: number | null;
+  service_longitude?: number | null;
+}
+
 export interface QuotationRequest {
   id: string;
   client_user_id: string;
@@ -110,6 +132,14 @@ export interface QuotationRequest {
   complexity_level: ComplexityLevel;
   deadline_at: string;
   additional_instructions: string | null;
+  service_address?: string | null;
+  service_area_id?: string | null;
+  service_city?: string | null;
+  service_state?: string | null;
+  service_pin_code?: string | null;
+  service_landmark?: string | null;
+  service_latitude?: string | null;
+  service_longitude?: string | null;
   estimated_snapshot: Record<string, string | boolean> | null;
   status: string;
   accepted_quote_id: string | null;
@@ -222,7 +252,7 @@ export const pricingApi = {
       method: "DELETE",
     }),
   // Client quotations
-  createQuotationRequest: (payload: Record<string, unknown>) =>
+  createQuotationRequest: (payload: QuotationRequestCreatePayload) =>
     apiRequest<QuotationRequest>("/client/quotations", {
       baseUrl: env.apiBaseUrl,
       method: "POST",

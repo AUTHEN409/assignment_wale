@@ -33,6 +33,7 @@ from app.schemas.pricing import (
     VendorQuoteCreate,
 )
 from app.services.capacity import evaluate_writer_capacity, lock_vendor_for_capacity
+from app.services.location import validate_service_location
 from app.services.orders import create_order_from_accepted_quotation
 from app.services.pricing import (
     expire_stale_quotes,
@@ -121,6 +122,19 @@ def create_quotation_request(
             detail="Deadline must be in the future.",
         )
 
+    # Authoritative Indore-only service-location validation (never trusts client GPS/area IDs).
+    eligible, matched_area, loc_message, _ = validate_service_location(
+        db,
+        city=payload.service_city,
+        state=payload.service_state,
+        pin_code=payload.service_pin_code,
+    )
+    if not eligible or matched_area is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=loc_message,
+        )
+
     vendor = db.scalar(
         select(VendorProfile).where(
             VendorProfile.id == payload.vendor_id,
@@ -180,6 +194,14 @@ def create_quotation_request(
         complexity_level=payload.complexity_level,
         deadline_at=payload.deadline_at,
         additional_instructions=payload.additional_instructions,
+        service_address=payload.service_address.strip(),
+        service_area_id=matched_area.id,
+        service_city=payload.service_city.strip(),
+        service_state=payload.service_state.strip(),
+        service_pin_code=payload.service_pin_code.strip(),
+        service_landmark=payload.service_landmark.strip() if payload.service_landmark else None,
+        service_latitude=payload.service_latitude,
+        service_longitude=payload.service_longitude,
         estimated_snapshot=estimate_snap,
         status=QuotationRequestStatus.REQUESTED.value,
         idempotency_key=payload.idempotency_key,
@@ -284,6 +306,32 @@ def accept_quote(
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Quotation has expired."
+        )
+
+    # Revalidate saved service location against currently active service areas BEFORE mutation.
+    if (
+        not req_obj.service_address
+        or not req_obj.service_city
+        or not req_obj.service_state
+        or not req_obj.service_pin_code
+    ):
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Quotation request is missing a valid service location snapshot.",
+        )
+    loc_ok, matched_area, loc_msg, _ = validate_service_location(
+        db,
+        city=req_obj.service_city,
+        state=req_obj.service_state,
+        pin_code=req_obj.service_pin_code,
+        order=None,
+    )
+    if not loc_ok or matched_area is None:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Service location is no longer eligible for new orders: {loc_msg}",
         )
 
     # Validate writer capacity under row lock BEFORE mutating quotation or request state.

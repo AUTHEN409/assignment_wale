@@ -88,6 +88,13 @@ export default function ClientQuotationDetailPage() {
                 Deadline: {new Date(data.deadline_at).toISOString().replace("T", " ").slice(0, 16)}{" "}
                 UTC
               </p>
+              {data.service_address ? (
+                <p>
+                  Service Location: {data.service_address}, {data.service_city},{" "}
+                  {data.service_state} {data.service_pin_code}
+                  {data.service_landmark ? ` (Landmark: ${data.service_landmark})` : ""}
+                </p>
+              ) : null}
               {data.additional_instructions ? <p>{data.additional_instructions}</p> : null}
             </CardContent>
           </Card>

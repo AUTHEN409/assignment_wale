@@ -194,6 +194,11 @@ def build_requirements_snapshot(req_obj: QuotationRequest) -> dict[str, Any]:
         "complexity_level": req_obj.complexity_level,
         "deadline_at": ensure_utc(req_obj.deadline_at).isoformat(),
         "additional_instructions": req_obj.additional_instructions,
+        "service_address": req_obj.service_address,
+        "service_city": req_obj.service_city,
+        "service_state": req_obj.service_state,
+        "service_pin_code": req_obj.service_pin_code,
+        "service_landmark": req_obj.service_landmark,
     }
 
 
@@ -264,6 +269,14 @@ def create_order_from_accepted_quotation(
         writer_expected_earnings=quote.writer_expected_earnings,
         status=initial_status,
         progress_percentage=0,
+        service_address=req_obj.service_address,
+        service_area_id=req_obj.service_area_id,
+        service_city=req_obj.service_city,
+        service_state=req_obj.service_state,
+        service_pin_code=req_obj.service_pin_code,
+        service_landmark=req_obj.service_landmark,
+        service_latitude=req_obj.service_latitude,
+        service_longitude=req_obj.service_longitude,
         agreed_deadline_at=ensure_utc(req_obj.deadline_at),
         conversation_reference_id=uuid.uuid4(),
         conversation_channels=[
@@ -534,6 +547,9 @@ def _base_summary_kwargs(db: Session, order: Order) -> dict[str, Any]:
         "currency": order.currency,
         "agreed_amount": order.agreed_amount,
         "status": order.status,
+        "payment_status": order.payment_status,
+        "service_city": order.service_city,
+        "service_pin_code": order.service_pin_code,
         "progress_percentage": order.progress_percentage,
         "agreed_deadline_at": order.agreed_deadline_at,
         "is_overdue": is_order_overdue(order),

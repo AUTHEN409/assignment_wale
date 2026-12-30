@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Calculator, Loader2 } from "lucide-react";
+import { Calculator, Loader2, MapPin, Navigation } from "lucide-react";
 import { toast } from "sonner";
 
 import { ProfileShell } from "@/components/profiles/profile-shell";
@@ -51,7 +51,39 @@ function NewQuotationForm() {
     complexity_level: "INTERMEDIATE" as ComplexityLevel,
     deadline_at: defaultDeadline,
     additional_instructions: "",
+    service_address: "",
+    service_city: "Indore",
+    service_state: "Madhya Pradesh",
+    service_pin_code: "",
+    service_landmark: "",
+    service_latitude: null as number | null,
+    service_longitude: null as number | null,
   });
+  const [locating, setLocating] = React.useState(false);
+
+  const handleUseLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Browser geolocation is unavailable. Enter your Indore address manually.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((prev) => ({
+          ...prev,
+          service_latitude: Number(pos.coords.latitude.toFixed(6)),
+          service_longitude: Number(pos.coords.longitude.toFixed(6)),
+        }));
+        toast.success("Coordinates attached. Enter your exact street address and PIN below.");
+        setLocating(false);
+      },
+      () => {
+        toast.error("Location permission denied or timed out. Manual entry remains available.");
+        setLocating(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+    );
+  };
 
   React.useEffect(() => {
     Promise.all([writersApi.list({ page_size: 48 }), pricingApi.listServices()])
@@ -110,6 +142,13 @@ function NewQuotationForm() {
         complexity_level: form.complexity_level,
         deadline_at: new Date(form.deadline_at).toISOString(),
         additional_instructions: form.additional_instructions.trim() || null,
+        service_address: form.service_address.trim(),
+        service_city: form.service_city.trim(),
+        service_state: form.service_state.trim(),
+        service_pin_code: form.service_pin_code.trim(),
+        service_landmark: form.service_landmark.trim() || null,
+        service_latitude: form.service_latitude,
+        service_longitude: form.service_longitude,
       });
       toast.success("Quotation request submitted");
       router.push(`/client/quotations/${created.id}`);
@@ -249,6 +288,84 @@ function NewQuotationForm() {
               className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={form.additional_instructions}
               onChange={(e) => setForm({ ...form, additional_instructions: e.target.value })}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <MapPin className="h-4 w-4 text-primary" /> Service Location
+              </CardTitle>
+              <CardDescription>
+                Currently serving Indore, Madhya Pradesh. Enter the actual delivery/coordination
+                address and 6-digit PIN code.
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={locating}
+              onClick={handleUseLocation}
+            >
+              <Navigation className="mr-1.5 h-3.5 w-3.5" />
+              {locating ? "Locating..." : "Optional GPS"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="qr-address">Full Service Address *</Label>
+            <Input
+              id="qr-address"
+              required
+              minLength={5}
+              value={form.service_address}
+              onChange={(e) => setForm({ ...form, service_address: e.target.value })}
+              placeholder="House/Flat no., street, locality"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="qr-city">City *</Label>
+            <Input
+              id="qr-city"
+              required
+              value={form.service_city}
+              onChange={(e) => setForm({ ...form, service_city: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="qr-state">State *</Label>
+            <Input
+              id="qr-state"
+              required
+              value={form.service_state}
+              onChange={(e) => setForm({ ...form, service_state: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="qr-pin">PIN Code *</Label>
+            <Input
+              id="qr-pin"
+              required
+              pattern="\d{6}"
+              maxLength={6}
+              value={form.service_pin_code}
+              onChange={(e) => setForm({ ...form, service_pin_code: e.target.value })}
+              placeholder="6-digit PIN (e.g. 452010)"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="qr-landmark">Landmark (optional)</Label>
+            <Input
+              id="qr-landmark"
+              value={form.service_landmark}
+              onChange={(e) => setForm({ ...form, service_landmark: e.target.value })}
+              placeholder="Near landmark"
             />
           </div>
         </CardContent>

@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import AuthContext, require_roles, verify_csrf_token
+from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.order import (
     DisputeStatus,
@@ -450,9 +451,18 @@ def vendor_start_order(
     payload: OrderActionReasonRequest,
     ctx: VendorAuth,
     db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> VendorOrderResponse:
     vendor = _get_vendor_profile(db, ctx.user.id)
     order = _require_vendor_order(db, order_id, vendor.id, lock=True)
+    if settings.payment_require_before_work and order.payment_status != "SUCCEEDED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Cannot start work until payment is verified by an administrator "
+                f"(current payment_status: {order.payment_status})."
+            ),
+        )
     transition_order_status(
         db,
         order=order,

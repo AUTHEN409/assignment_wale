@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Search, SlidersHorizontal, Users, X } from "lucide-react";
 
 import { PublicLayout } from "@/components/layouts/public-layout";
+import { NearbyWriterPanel } from "@/components/writers/nearby-writer-panel";
 import { WriterCard } from "@/components/writers/writer-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -324,6 +325,8 @@ function WritersMarketplaceContent() {
           </p>
         ) : null}
       </div>
+
+      <NearbyWriterPanel />
 
       {/* Search + Sort Bar */}
       <div className="flex flex-col gap-3 sm:flex-row">
