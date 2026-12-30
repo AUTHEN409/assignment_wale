@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import AuthContext, require_roles, verify_csrf_token
 from app.db.session import get_db
+from app.models.auth import AuthAuditEvent
 from app.models.order import (
     DisputeStatus,
     LogisticsStatus,
@@ -27,6 +28,7 @@ from app.models.order import (
     OrderStatus,
     ReviewDecisionStatus,
 )
+from app.models.profile import VendorProfile
 from app.schemas.order import (
     AdminLogisticsUpdateRequest,
     AdminOrderResponse,
@@ -38,6 +40,7 @@ from app.schemas.order import (
     OrderInternalNoteCreateRequest,
     OrderListAdminResponse,
 )
+from app.services.capacity import evaluate_writer_capacity
 from app.services.orders import (
     TERMINAL_ORDER_STATUSES,
     ensure_utc,
@@ -123,6 +126,85 @@ def _compute_stats(db: Session) -> AdminOrderStats:
         pending_cancellations=pending_cancellations,
         awaiting_material=awaiting_material,
     )
+
+
+@router.get(
+    "/writers/{vendor_id}/capacity",
+    summary="Inspect writer workload and capacity (ADMIN only)",
+)
+def admin_get_writer_capacity(
+    vendor_id: uuid.UUID,
+    ctx: AdminAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    _ = ctx
+    if db.get(VendorProfile, vendor_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Vendor profile not found."
+        )
+    assessment = evaluate_writer_capacity(db, vendor_id)
+    return {
+        "vendor_profile_id": str(assessment.vendor_profile_id),
+        "active_order_count": assessment.active_order_count,
+        "max_capacity": assessment.max_capacity,
+        "available_slots": assessment.available_slots,
+        "overdue_order_count": assessment.overdue_order_count,
+        "is_writer_available": assessment.is_writer_available,
+        "availability_label": assessment.availability_label,
+        "can_accept_order": assessment.can_accept_order,
+        "rejection_reason_code": assessment.rejection_reason_code,
+        "rejection_reason": assessment.rejection_reason,
+        "upcoming_deadlines": assessment.upcoming_deadlines,
+    }
+
+
+@router.post(
+    "/writers/{vendor_id}/capacity-override-audit",
+    dependencies=[Depends(verify_csrf_token)],
+    summary=(
+        "Record an audit-only note for an exceptional capacity override request "
+        "(does NOT bypass the 3-order limit)"
+    ),
+)
+def admin_log_capacity_override(
+    vendor_id: uuid.UUID,
+    payload: OrderInternalNoteCreateRequest,
+    ctx: AdminAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    if db.get(VendorProfile, vendor_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Vendor profile not found."
+        )
+    if len(payload.note.strip()) < 10:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Capacity override justification must be at least 10 characters.",
+        )
+    db.add(
+        AuthAuditEvent(
+            user_id=ctx.user.id,
+            event_type="ADMIN_CAPACITY_OVERRIDE_REQUEST_LOGGED",
+            outcome="AUDIT_ONLY",
+            metadata_json={
+                "vendor_profile_id": str(vendor_id),
+                "reason": payload.note.strip()[:240],
+                "override_executed": False,
+                "capacity_limit_enforced": True,
+            },
+        )
+    )
+    db.commit()
+    return {
+        "status": "audit_recorded_only",
+        "override_executed": False,
+        "capacity_limit_enforced": True,
+        "vendor_profile_id": str(vendor_id),
+        "message": (
+            "Audit record saved. The platform 3-order active capacity limit remains enforced; "
+            "no override was executed."
+        ),
+    }
 
 
 @router.get("", response_model=OrderListAdminResponse)

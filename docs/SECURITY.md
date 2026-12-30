@@ -69,3 +69,22 @@
 - **Logistics PII redaction**: Client pickup address and contact phone are redacted from vendor responses until logistics status reaches active physical handling (`SCHEDULED` onward).
 - **CSRF & cookie security**: All state-changing endpoints enforce double-submit `X-CSRF-Token` verification via `verify_csrf_token`.
 - **Audit immutability**: Every status change and logistics update appends to append-only history tables (`order_status_history`, `order_logistics_history`).
+
+
+## Phase 7 — Chat & File Security Controls
+
+- **Channel isolation**: `CLIENT` cannot access `ADMIN_VENDOR`; `VENDOR` cannot access `ADMIN_CLIENT`; outsiders receive `404` on all order/conversation/file UUIDs.
+- **Impersonation prevention**: `sender_user_id` and `sender_role` are derived solely from server-side session context.
+- **Internal notes segregation**: `order_internal_notes` are never exposed through any chat API.
+- **File validation**: Allowlist (`.pdf`, `.txt`, `.docx`, `.png`, `.jpg`, `.jpeg`, `.webp`) enforced by extension + MIME + magic-byte signature + size cap (`MAX_ORDER_ATTACHMENT_BYTES`).
+- **Path traversal & enumeration prevention**: Filename sanitization, UUID-based `storage_key` (never returned in API), and `LocalStorageBackend._resolve_key()` root containment check.
+- **Honest malware scanning gate**: Unscanned files remain `PENDING_SCAN` (`scan_engine="unconfigured"`) and downloads are blocked (`403`) unless `CLEAN` (or explicit non-production dev opt-in).
+- **Safe download headers**: `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`.
+- **Rate limiting**: Sliding-window limits on `chat_send` and `order_upload` (in-memory for dev/test; use Redis/AWS WAF across multiple ECS tasks).
+
+
+## Phase 7 Security Remediation (Read State, Versioning & Orphan Cleanup)
+- **Read-state cross-conversation guard:** `mark_conversation_read` rejects nonexistent or cross-conversation `last_read_message_id` with `400 Bad Request` without modifying read state.
+- **Concurrent file versioning:** Parent `orders` row lock (`FOR UPDATE` on PostgreSQL only) + DB `UNIQUE` constraint `uq_order_files_order_cat_name_version` prevent duplicate logical version allocation.
+- **Storage/DB atomicity:** Newly saved UUID storage objects are cleaned up best-effort on DB failure; existing file objects are never deleted. Audit creation remains inside the same DB transaction.
+- **Live infra caveats:** PostgreSQL row locking, ClamAV (`clamd`) scanning, and AWS S3 storage remain unverified locally.

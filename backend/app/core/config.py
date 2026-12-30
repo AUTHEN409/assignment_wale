@@ -98,12 +98,33 @@ class Settings(BaseSettings):
     rate_limit_pricing_estimate_window_seconds: int = Field(default=60, ge=1)
     rate_limit_quotation_create_max: int = Field(default=15, ge=1)
     rate_limit_quotation_create_window_seconds: int = Field(default=300, ge=1)
+    rate_limit_chat_send_max: int = Field(default=30, ge=1)
+    rate_limit_chat_send_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_order_upload_max: int = Field(default=15, ge=1)
+    rate_limit_order_upload_window_seconds: int = Field(default=300, ge=1)
 
     # Media Storage (local dev backend; replaceable with AWS S3)
     storage_backend: Literal["local", "s3"] = Field(default="local")
     storage_local_root: str = Field(default="./storage_uploads")
     max_profile_photo_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
     max_document_file_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
+    max_order_attachment_bytes: int = Field(default=20 * 1024 * 1024, ge=1024)
+
+    # Phase 7 Chat & Malware Scanning
+    chat_max_message_length: int = Field(default=4000, ge=50, le=20000)
+    malware_scan_enabled: bool = Field(
+        default=False,
+        description="Enable external malware scanning (e.g. ClamAV) before marking files CLEAN",
+    )
+    malware_scan_host: str | None = Field(default=None)
+    malware_scan_port: int = Field(default=3310, ge=1, le=65535)
+    file_allow_unscanned_downloads: bool = Field(
+        default=False,
+        description=(
+            "Explicit opt-in to download PENDING_SCAN files when no scanner is configured "
+            "(never enable in production)"
+        ),
+    )
 
     # Google OAuth 2.0 (never hardcode real credentials)
     google_client_id: str | None = Field(default=None)

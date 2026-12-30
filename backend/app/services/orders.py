@@ -55,6 +55,10 @@ from app.schemas.order import (
     OrderVendorSummaryResponse,
     VendorOrderResponse,
 )
+from app.services.capacity import (
+    evaluate_writer_capacity,
+    lock_vendor_for_capacity,
+)
 
 TERMINAL_ORDER_STATUSES: frozenset[str] = frozenset(
     {OrderStatus.COMPLETED.value, OrderStatus.CANCELLED.value}
@@ -199,10 +203,12 @@ def create_order_from_accepted_quotation(
     quote: Quotation,
     req_obj: QuotationRequest,
     actor_user_id: uuid.UUID,
+    bypass_capacity_check: bool = False,
 ) -> Order:
     """Idempotently create exactly one Order from an accepted Quotation.
 
     Caller must hold the transaction (and row lock on QuotationRequest where supported).
+    Enforces hard writer capacity limits under a vendor row lock (SELECT ... FOR UPDATE).
     Does not commit — caller commits atomically with quote acceptance.
     """
     existing = db.scalar(
@@ -216,6 +222,23 @@ def create_order_from_accepted_quotation(
     )
     if existing_by_req is not None:
         return existing_by_req
+
+    if not bypass_capacity_check:
+        lock_vendor_for_capacity(db, req_obj.vendor_profile_id)
+        capacity = evaluate_writer_capacity(
+            db,
+            req_obj.vendor_profile_id,
+            proposed_deadline_at=req_obj.deadline_at,
+            proposed_complexity=req_obj.complexity_level,
+        )
+        if not capacity.can_accept_order:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"{capacity.rejection_reason_code}: {capacity.rejection_reason} "
+                    f"(active={capacity.active_order_count}/{capacity.max_capacity})"
+                ),
+            )
 
     now = datetime.now(UTC)
     initial_status = (

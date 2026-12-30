@@ -6,12 +6,18 @@ import { Package, Search } from "lucide-react";
 
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { ProfileShell } from "@/components/profiles/profile-shell";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { listVendorOrders, type OrderSummary } from "@/lib/api/orders";
+import {
+  getVendorCapacity,
+  listVendorOrders,
+  type OrderSummary,
+  type WriterCapacity,
+} from "@/lib/api/orders";
 
 const STATUS_OPTIONS = [
   "CONFIRMED",
@@ -30,6 +36,7 @@ const STATUS_OPTIONS = [
 
 export default function VendorOrdersPage() {
   const [orders, setOrders] = React.useState<OrderSummary[]>([]);
+  const [capacity, setCapacity] = React.useState<WriterCapacity | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [statusFilter, setStatusFilter] = React.useState("");
@@ -39,11 +46,15 @@ export default function VendorOrdersPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await listVendorOrders({
-        status: status || undefined,
-        search: q || undefined,
-      });
+      const [res, cap] = await Promise.all([
+        listVendorOrders({
+          status: status || undefined,
+          search: q || undefined,
+        }),
+        getVendorCapacity(),
+      ]);
       setOrders(res.items);
+      setCapacity(cap);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load orders.");
     } finally {
@@ -57,6 +68,72 @@ export default function VendorOrdersPage() {
 
   return (
     <ProfileShell portal="vendor" pageTitle="Assigned Orders">
+      {capacity ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Active Orders</CardDescription>
+                <CardTitle className="text-2xl">
+                  {capacity.active_order_count} / {capacity.max_capacity}
+                </CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Available Slots</CardDescription>
+                <CardTitle className="text-2xl">{capacity.available_slots}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Overdue Orders</CardDescription>
+                <CardTitle
+                  className={`text-2xl ${capacity.overdue_order_count > 0 ? "text-destructive" : ""}`}
+                >
+                  {capacity.overdue_order_count}
+                </CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Marketplace Status</CardDescription>
+                <div className="pt-1">
+                  <Badge
+                    variant={
+                      capacity.availability_label === "AVAILABLE"
+                        ? "default"
+                        : capacity.availability_label === "LIMITED_AVAILABILITY"
+                          ? "secondary"
+                          : "destructive"
+                    }
+                  >
+                    {capacity.availability_label === "AVAILABLE"
+                      ? "Available"
+                      : capacity.availability_label === "LIMITED_AVAILABILITY"
+                        ? "Limited Availability"
+                        : "Currently Unavailable"}
+                  </Badge>
+                </div>
+              </CardHeader>
+            </Card>
+          </div>
+          {!capacity.can_accept_order && capacity.rejection_reason ? (
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              {capacity.rejection_reason}
+            </div>
+          ) : null}
+          {capacity.upcoming_deadlines.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Next upcoming deadline:{" "}
+              <span className="font-medium text-foreground">
+                {new Date(capacity.upcoming_deadlines[0] ?? "").toLocaleString()}
+              </span>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       <Card>
         <CardHeader>
           <CardTitle>Vendor Order Queue</CardTitle>

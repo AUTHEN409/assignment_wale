@@ -41,9 +41,15 @@ export function WriterCard({ writer }: { writer: PublicWriterCard }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={writer.is_available ? "lime" : "secondary"}>
-            {writer.is_available ? "Available" : "Unavailable"}
-          </Badge>
+          {writer.availability_label === "CURRENTLY_UNAVAILABLE" ||
+          writer.can_accept_new_orders === false ||
+          !writer.is_available ? (
+            <Badge variant="destructive">Currently Unavailable</Badge>
+          ) : writer.availability_label === "LIMITED_AVAILABILITY" ? (
+            <Badge variant="secondary">Limited Availability</Badge>
+          ) : (
+            <Badge variant="lime">Available</Badge>
+          )}
           {writer.total_experience_years != null ? (
             <Badge variant="outline" className="font-mono">
               {writer.total_experience_years} yrs exp

@@ -92,3 +92,21 @@ Revises `0004_phase5_pricing`. All new tables are PostgreSQL-compatible (`Uuid(a
 | `order_logistics` | Physical material pickup/delivery coordination | UNIQUE `order_id` (1:1), index on `status`, proof ref string fields (no uploads) |
 | `order_logistics_history` | Immutable history of logistics status updates | FK `logistics_id` (RESTRICT), FK `order_id` (RESTRICT) |
 | `order_internal_notes` | Strictly ADMIN-only internal operational notes | FK `order_id` (CASCADE); never serialized to clients or vendors |
+
+
+## Phase 7 — Secure Chat & File Management Tables (Migration `0006_phase7_chat_files`)
+
+Revises `0005_phase6_orders`. Fully reversible via `downgrade()`.
+
+| Table | Purpose | Key Constraints / Indexes |
+| --- | --- | --- |
+| `order_conversations` | Per-order conversation scoped to channel (`CLIENT_VENDOR_ADMIN_GROUP`, `ADMIN_CLIENT`, `ADMIN_VENDOR`) | UNIQUE `(order_id, channel)`, indexes on `order_id`, `conversation_reference_id`, `last_message_at` |
+| `order_messages` | Immutable user-facing messages with controlled admin moderation fields | FK `conversation_id`, `order_id`, `sender_user_id` (RESTRICT); index `(conversation_id, created_at)` |
+| `order_conversation_read_states` | Per-user read cursor and `last_read_at` timestamp | UNIQUE `(conversation_id, user_id)` |
+| `order_file_records` | Private order attachment metadata, versioning, SHA-256, and malware scan status | UNIQUE `storage_key`; CHECK `size_bytes > 0`, `version_number >= 1`; indexes `(order_id, category)`, `scan_status` |
+| `chat_audit_events` | Immutable audit log for admin messages, moderation, lock/unlock, uploads, and downloads | Indexes on `order_id`, `action`, `created_at` |
+
+
+## Migration `0007_phase7_file_version_uq` (Revises `0006_phase7_chat_files`)
+- Adds unique constraint `uq_order_files_order_cat_name_version` on `order_file_records (order_id, category, original_filename, version_number)`.
+- Fully reversible via `downgrade()`.

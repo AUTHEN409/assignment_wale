@@ -173,6 +173,57 @@ def build_storage_key(*, purpose: MediaPurpose, owner_user_id: uuid.UUID, extens
     return f"{purpose.value.lower()}/{owner_user_id}/{uuid.uuid4().hex}{extension}"
 
 
+def build_order_storage_key(*, order_id: uuid.UUID, extension: str) -> str:
+    """UUID-based private storage key for order/conversation attachments."""
+    return f"orders/{order_id}/{uuid.uuid4().hex}{extension}"
+
+
+async def read_validated_order_attachment(
+    *,
+    upload: UploadFile,
+    settings: Settings,
+) -> tuple[bytes, str, str, str, str]:
+    """Validate order attachment size, extension, MIME type, and magic bytes.
+
+    Returns (bytes, sanitized_filename, ext, normalized_mime, sha256_checksum).
+    """
+    max_bytes = settings.max_order_attachment_bytes
+    data = await upload.read(max_bytes + 1)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty."
+        )
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"File exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB.",
+        )
+
+    normalized_mime = (upload.content_type or "").split(";")[0].strip().lower()
+    if normalized_mime not in ALLOWED_DOCUMENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported file type for order attachments.",
+        )
+
+    safe_name = sanitize_filename(upload.filename or "attachment")
+    ext = Path(safe_name).suffix.lower()
+    if ext not in ALLOWED_DOCUMENT_TYPES[normalized_mime]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File extension does not match the declared file type.",
+        )
+
+    if not _matches_magic_bytes(normalized_mime, data):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File contents do not match the declared file format.",
+        )
+
+    checksum = hashlib.sha256(data).hexdigest()
+    return data, safe_name, ext, normalized_mime, checksum
+
+
 async def read_validated_upload(
     *,
     upload: UploadFile,

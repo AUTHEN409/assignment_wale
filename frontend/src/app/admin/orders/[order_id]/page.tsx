@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Lock } from "lucide-react";
 
+import { OrderChatPanel } from "@/components/chat/order-chat-panel";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { OrderTimeline } from "@/components/orders/order-timeline";
 import { ProfileShell } from "@/components/profiles/profile-shell";
@@ -413,6 +414,8 @@ export default function AdminOrderDetailPage() {
               </CardContent>
             </Card>
           ) : null}
+
+          <OrderChatPanel orderId={order.id} role="ADMIN" />
 
           <Card>
             <CardHeader>

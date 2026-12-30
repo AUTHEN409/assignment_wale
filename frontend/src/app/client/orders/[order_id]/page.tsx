@@ -3,8 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, MessageSquare } from "lucide-react";
+import { ArrowLeft, CheckCircle2 } from "lucide-react";
 
+import { OrderChatPanel } from "@/components/chat/order-chat-panel";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { OrderTimeline } from "@/components/orders/order-timeline";
 import { ProfileShell } from "@/components/profiles/profile-shell";
@@ -356,17 +357,7 @@ export default function ClientOrderDetailPage() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <MessageSquare className="h-4 w-4" /> Communication Reference (Phase 7 Ready)
-              </CardTitle>
-              <CardDescription>
-                Chat is not yet enabled in Phase 6. Conversation reference ID:{" "}
-                <span className="font-mono text-foreground">{order.conversation_reference_id}</span>
-              </CardDescription>
-            </CardHeader>
-          </Card>
+          <OrderChatPanel orderId={order.id} role="CLIENT" />
 
           {order.status !== "COMPLETED" && order.status !== "CANCELLED" ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

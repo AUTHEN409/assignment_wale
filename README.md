@@ -74,3 +74,12 @@ npm run dev
 - Cancellation requests, dispute resolution, and strictly admin-only internal notes.
 - Communication reference hooks (`conversation_reference_id`) prepared for Phase 7 chat (no chat or payments implemented in Phase 6).
 - See [docs/ORDER_MANAGEMENT_ARCHITECTURE.md](docs/ORDER_MANAGEMENT_ARCHITECTURE.md) and [PROJECT_REVIEW.md](PROJECT_REVIEW.md) for full details.
+
+
+## Phase 7 — Secure Chat & File Management
+
+- Order-linked messaging across `CLIENT_VENDOR_ADMIN_GROUP`, `ADMIN_CLIENT`, and `ADMIN_VENDOR` channels (`0006_phase7_chat_files`).
+- Authenticated REST polling fallback (15s interval, pauses when tab hidden), immutable message history, controlled admin moderation, conversation locking, and read/unread tracking.
+- Private file uploads extending Phase 3 `StorageBackend` with extension/MIME/magic-byte validation, UUID keys, duplicate filename versioning, SHA-256 checksums, and safe `Content-Disposition: attachment` downloads.
+- Honest malware scanning hook (`PENDING_SCAN` when unconfigured; ClamAV socket client ready for production).
+- See [docs/CHAT_ARCHITECTURE.md](docs/CHAT_ARCHITECTURE.md), [docs/FILE_MANAGEMENT_ARCHITECTURE.md](docs/FILE_MANAGEMENT_ARCHITECTURE.md), and [PROJECT_REVIEW.md](PROJECT_REVIEW.md).

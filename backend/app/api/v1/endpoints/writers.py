@@ -40,6 +40,11 @@ from app.schemas.writers import (
     SortOption,
     WriterFilterOptions,
 )
+from app.services.capacity import (
+    MAX_ACTIVE_ORDERS,
+    compute_availability_label,
+    get_bulk_active_order_counts,
+)
 from app.services.storage import get_storage_backend
 
 router = APIRouter(prefix="/writers", tags=["Writer Marketplace"])
@@ -130,9 +135,15 @@ def _to_public_card(
     *,
     public_media_ids: set[uuid.UUID],
     api_prefix: str,
+    active_order_count: int = 0,
 ) -> PublicWriterCard:
     sections = _effective_sections(profile)
     is_verified, ver_status = _verification_badge_status(profile)
+    avail_label = compute_availability_label(
+        active_order_count=active_order_count,
+        is_writer_available=profile.is_available,
+    )
+    can_accept = profile.is_available and active_order_count < MAX_ACTIVE_ORDERS
 
     bio_excerpt: str | None = None
     if sections["about"] and profile.bio:
@@ -210,6 +221,8 @@ def _to_public_card(
             list(profile.work_preferences or []) if sections["work_preferences"] else []
         ),
         is_available=profile.is_available,
+        availability_label=avail_label,
+        can_accept_new_orders=can_accept,
         is_verified=is_verified,
         verification_status=ver_status,
         portfolio_previews=public_portfolio,
@@ -327,7 +340,7 @@ def list_public_writers(
     verified: bool | None = Query(default=None),
     qualification: str | None = Query(default=None, max_length=120),
     degree_course: str | None = Query(default=None, max_length=160),
-    sort: SortOption = Query(default="recent"),  # noqa: B008
+    sort: SortOption = Query(default="availability"),  # noqa: B008
     page: int = Query(default=1, ge=1, le=500),
     page_size: int = Query(default=12, ge=1, le=48),
 ) -> PublicWritersPage:
@@ -479,16 +492,40 @@ def list_public_writers(
     else:
         query = query.order_by(VendorProfile.created_at.desc(), VendorProfile.id.asc())
 
-    # Cross-dialect safe work_type JSON array filtering (works identically on PG & SQLite).
-    if work_type is not None:
+    # Cross-dialect safe filtering & smart availability sorting (single bulk count query).
+    if sort == "availability" or work_type is not None:
         all_rows = list(db.scalars(query).all())
-        filtered = [p for p in all_rows if work_type.value in (p.work_preferences or [])]
-        total = len(filtered)
+        if work_type is not None:
+            all_rows = [p for p in all_rows if work_type.value in (p.work_preferences or [])]
+        active_counts = get_bulk_active_order_counts(db, [p.id for p in all_rows])
+        if sort == "availability":
+            # Priority:
+            # 1) Available with 0 active orders
+            # 2) Available with 1 active order
+            # 3) Available with 2 active orders
+            # 4) Full capacity (3 active orders)
+            # 5) Unavailable writers
+            # Secondary tie-breaker: verified first, higher experience, deterministic id asc.
+            def _availability_rank(p: VendorProfile) -> tuple[int, int, float, str]:
+                cnt = active_counts.get(p.id, 0)
+                if not p.is_available:
+                    bucket = 5
+                elif cnt >= MAX_ACTIVE_ORDERS:
+                    bucket = 4
+                else:
+                    bucket = cnt  # 0, 1, 2
+                verified_rank = 0 if p.status == VendorProfileStatus.VERIFIED.value else 1
+                exp_rank = -(p.total_experience_years or 0.0)
+                return (bucket, verified_rank, exp_rank, str(p.id))
+
+            all_rows.sort(key=_availability_rank)
+        total = len(all_rows)
         start = (page - 1) * page_size
-        page_rows = filtered[start : start + page_size]
+        page_rows = all_rows[start : start + page_size]
     else:
         total = int(db.scalar(select(func.count(VendorProfile.id)).where(*conditions)) or 0)
         page_rows = list(db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all())
+        active_counts = get_bulk_active_order_counts(db, [p.id for p in page_rows])
 
     public_media_ids = _collect_public_media_ids(db, page_rows)
     items = [
@@ -496,6 +533,7 @@ def list_public_writers(
             profile,
             public_media_ids=public_media_ids,
             api_prefix=settings.api_v1_prefix,
+            active_order_count=active_counts.get(profile.id, 0),
         )
         for profile in page_rows
     ]
@@ -589,6 +627,14 @@ def get_public_writer_detail(
         else []
     )
 
+    detail_counts = get_bulk_active_order_counts(db, [profile.id])
+    detail_active = detail_counts.get(profile.id, 0)
+    detail_avail_label = compute_availability_label(
+        active_order_count=detail_active,
+        is_writer_available=profile.is_available,
+    )
+    detail_can_accept = profile.is_available and detail_active < MAX_ACTIVE_ORDERS
+
     return PublicWriterDetail(
         vendor_id=profile.id,
         display_name=profile.display_name,
@@ -607,6 +653,8 @@ def get_public_writer_detail(
         work_history=profile.work_history if sections["experience"] else None,
         is_verified=is_verified,
         verification_status=ver_status,
+        availability_label=detail_avail_label,
+        can_accept_new_orders=detail_can_accept,
         visible_sections=sections,
         educations=(
             [

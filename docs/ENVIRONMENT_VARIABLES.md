@@ -45,3 +45,16 @@ Server-side only. Never exposed to the frontend bundle.
 | `EMAIL_FROM_ADDRESS` | `no-reply@acadly.local` | Sender address for auth emails |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USERNAME` / `SMTP_PASSWORD` / `SMTP_USE_TLS` | *(empty)* | SMTP provider settings |
 | `AWS_REGION` / `AWS_S3_BUCKET` / `AWS_KMS_KEY_ID` / `AWS_SECRETS_MANAGER_SECRET_NAME` / `CLOUDWATCH_LOG_GROUP` | placeholders | AWS deployment placeholders |
+
+
+## Phase 7 — Chat & Malware Scanning Variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CHAT_MAX_MESSAGE_LENGTH` | `4000` | Maximum character length per chat message |
+| `MAX_ORDER_ATTACHMENT_BYTES` | `20971520` (20 MB) | Maximum size per order/conversation attachment |
+| `RATE_LIMIT_CHAT_SEND_MAX` / `_WINDOW_SECONDS` | `30` / `60` | Per-user message send rate limit |
+| `RATE_LIMIT_ORDER_UPLOAD_MAX` / `_WINDOW_SECONDS` | `15` / `300` | Per-user order attachment upload rate limit |
+| `MALWARE_SCAN_ENABLED` | `false` | Enable ClamAV (`clamd`) TCP scanning |
+| `MALWARE_SCAN_HOST` / `MALWARE_SCAN_PORT` | `None` / `3310` | ClamAV daemon host and port |
+| `FILE_ALLOW_UNSCANNED_DOWNLOADS` | `false` | Non-production opt-in only; ignored when `APP_ENV=production` |

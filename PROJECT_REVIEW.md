@@ -541,3 +541,195 @@ Implemented the full Phase 6 Order Management System integrated directly with Ph
 - `docs/SECURITY.md`
 - `README.md`
 - `PROJECT_REVIEW.md`
+
+
+---
+
+## Phase 7 — Secure Chat & File Management (Implemented)
+
+**Status:** Complete (uncommitted locally; pending review before commit/push)
+
+### 1. Features Implemented
+- Order-linked messaging across three isolated channels: `CLIENT_VENDOR_ADMIN_GROUP`, `ADMIN_CLIENT`, and `ADMIN_VENDOR`, linked to Phase 6 `Order.conversation_reference_id`.
+- Immutable message history for clients/vendors (no silent edit/delete); controlled admin moderation (`is_moderated`, mandatory `moderation_reason`) and conversation locking/unlocking with immutable `chat_audit_events`.
+- Per-participant read/unread tracking via `order_conversation_read_states`.
+- Authenticated REST polling fallback (15s interval, paused when tab is hidden, manual refresh button) instead of claiming multi-task WebSockets work without a Redis pub/sub broker.
+- Secure private order file management extending Phase 3 `StorageBackend`: extension + MIME + magic-byte validation, configurable size limit, UUID-based `storage_key` (never exposed in API), duplicate filename versioning (`v1`, `v2`, …), SHA-256 checksums, and safe download headers (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`).
+- Honest malware scanning hook (`MalwareScanner` protocol + `UnconfiguredMalwareScanner` + `ClamAVSocketScanner`): unscanned files remain `PENDING_SCAN` (`scan_engine="unconfigured"`), and downloads are blocked (`403`) unless `CLEAN` (or explicit non-production dev opt-in).
+- Admin internal notes (`order_internal_notes`) remain strictly separate and are never returned by any chat endpoint.
+- Reusable `OrderChatPanel` embedded into `/client/orders/[order_id]`, `/vendor/orders/[order_id]`, and `/admin/orders/[order_id]`.
+
+### 2. Database Migration
+- Added reversible Alembic migration `backend/alembic/versions/0006_phase7_chat_and_files.py` (`revision = "0006_phase7_chat_files"`, `down_revision = "0005_phase6_orders"`).
+- Tables added: `order_conversations`, `order_messages`, `order_conversation_read_states`, `order_file_records`, `chat_audit_events`.
+- Previously applied migrations (`0001`–`0005`) were **not** modified.
+
+### 3. API Endpoints Added
+- `GET /api/v1/orders/{order_id}/conversations`
+- `GET /api/v1/conversations/{conversation_id}/messages`
+- `POST /api/v1/conversations/{conversation_id}/messages`
+- `POST /api/v1/conversations/{conversation_id}/read`
+- `POST /api/v1/conversations/{conversation_id}/files`
+- `GET /api/v1/conversations/{conversation_id}/files`
+- `GET /api/v1/order-files/{file_id}/download`
+- `POST /api/v1/admin/messages/{message_id}/moderate`
+- `POST /api/v1/admin/conversations/{conversation_id}/lock`
+- `GET /api/v1/admin/orders/{order_id}/chat-audit`
+
+### 4. Exact Test & Regression Results
+- **Backend (`backend/`)**:
+  - `python -m compileall -q app alembic` → exit `0`
+  - `ruff check app tests alembic` → `All checks passed!` (exit `0`, after fixing 1 import blank line in `0006_phase7_chat_and_files.py`)
+  - `pytest -q` → **`45 passed, 2 warnings in 51.31s`** (exit `0`) — includes all Phase 1–6 regression suites plus 2 new comprehensive suites in `tests/test_phase7_chat_and_files.py`.
+- **Frontend (`frontend/`)**:
+  - `npm run typecheck` (`tsc --noEmit`) → exit `0` (after adding `lastMsg` guard in `order-chat-panel.tsx`)
+  - `npm run lint` (`next lint`) → `No ESLint warnings or errors` (exit `0`)
+  - `npm run test` (`vitest run`) → **`7 passed (7)` test files, `17 passed (17)` tests** (exit `0`), including `src/lib/api/chat.test.ts`.
+  - `npm run build` (`next build`) → **`Generating static pages (32/32)`**, exit `0`.
+- **Static security scan:** Zero insecure `localStorage`/`sessionStorage`/`dangerouslySetInnerHTML`/AWS key patterns found across `backend/app` and `frontend/src`.
+
+### 5. Known Limitations & Pending Manual Setup
+- **PostgreSQL live validation pending:** Tests ran on in-memory SQLite (no local PostgreSQL/Docker). Run `alembic upgrade head` against PostgreSQL before deployment.
+- **ClamAV not installed locally:** `MALWARE_SCAN_ENABLED=false` by default; files stay `PENDING_SCAN` and downloads are blocked (`403`) unless `CLEAN` (or explicit non-production opt-in). Deploy ClamAV (`clamd`) and configure `MALWARE_SCAN_ENABLED=true`, `MALWARE_SCAN_HOST`, `MALWARE_SCAN_PORT` in production.
+- **S3 backend not yet wired:** `STORAGE_BACKEND=local` is used for dev/tests; `STORAGE_BACKEND=s3` returns `503` until AWS S3 credentials/bucket wiring is completed.
+- **Real-time polling:** Multi-task WebSockets are intentionally deferred until a Redis pub/sub broker or API Gateway WebSockets is provisioned.
+- **Browser E2E check pending:** Full interactive verification across dark/light themes and mobile viewports remains manual.
+
+### 6. Required Environment Variables (New in Phase 7)
+`CHAT_MAX_MESSAGE_LENGTH`, `MAX_ORDER_ATTACHMENT_BYTES`, `RATE_LIMIT_CHAT_SEND_MAX`, `RATE_LIMIT_CHAT_SEND_WINDOW_SECONDS`, `RATE_LIMIT_ORDER_UPLOAD_MAX`, `RATE_LIMIT_ORDER_UPLOAD_WINDOW_SECONDS`, `MALWARE_SCAN_ENABLED`, `MALWARE_SCAN_HOST`, `MALWARE_SCAN_PORT`, `FILE_ALLOW_UNSCANNED_DOWNLOADS`.
+
+### 7. Files Created & Modified (Phase 7)
+**Created:**
+- `backend/app/models/chat.py`
+- `backend/alembic/versions/0006_phase7_chat_and_files.py`
+- `backend/app/schemas/chat.py`
+- `backend/app/services/malware_scanner.py`
+- `backend/app/services/chat.py`
+- `backend/app/api/v1/endpoints/chat.py`
+- `backend/tests/test_phase7_chat_and_files.py`
+- `frontend/src/lib/api/chat.ts`
+- `frontend/src/lib/api/chat.test.ts`
+- `frontend/src/components/chat/order-chat-panel.tsx`
+- `docs/CHAT_ARCHITECTURE.md`
+- `docs/FILE_MANAGEMENT_ARCHITECTURE.md`
+
+**Modified:**
+- `backend/app/core/config.py`
+- `backend/app/models/__init__.py`
+- `backend/app/services/storage.py`
+- `backend/app/api/v1/router.py`
+- `frontend/src/app/client/orders/[order_id]/page.tsx`
+- `frontend/src/app/vendor/orders/[order_id]/page.tsx`
+- `frontend/src/app/admin/orders/[order_id]/page.tsx`
+- `docs/DATABASE_SCHEMA.md`
+- `docs/API_DOCUMENTATION.md`
+- `docs/SECURITY.md`
+- `docs/ENVIRONMENT_VARIABLES.md`
+- `README.md`
+- `PROJECT_REVIEW.md`
+
+
+---
+
+## Sections 15 & 16 — Writer Workload Capacity & Smart Marketplace Sorting (Implemented)
+
+**Status:** Complete (uncommitted locally; pending review before commit/push)
+
+### 1. Writer Workload & Capacity Restrictions (Section 15)
+- Centralized service [capacity.py](backend/app/services/capacity.py) enforcing `MAX_ACTIVE_ORDERS = 3` (hard platform limit).
+- Active orders count every status except `COMPLETED` and `CANCELLED` (`DISPUTED` continues counting until resolved to a terminal state).
+- Deadline-dependent & complexity-aware checks:
+  - `active_order_count >= 3` → `MAX_CAPACITY_REACHED` (`409 Conflict`).
+  - `not is_available` → `WRITER_UNAVAILABLE`.
+  - `overdue_order_count >= 2` with proposed deadline within 48h → `OVERDUE_ORDERS_BLOCK`.
+  - `active_order_count >= 2` + `ADVANCED`/`EXPERT` complexity + overlapping deadline within 24h → `DEADLINE_CONFLICT_COMPLEXITY`.
+- Integrated directly into `create_order_from_accepted_quotation()` (`backend/app/services/orders.py`) under PostgreSQL row-level locking (`lock_vendor_for_capacity` using `SELECT ... FOR UPDATE` on `vendor_profiles`).
+- Added endpoints:
+  - `GET /api/v1/vendor/orders/capacity` (vendor dashboard metrics: active count, max capacity, available slots, overdue count, upcoming deadlines, availability label, acceptance status)
+  - `GET /api/v1/admin/writers/{vendor_id}/capacity` (admin inspection)
+  - `POST /api/v1/admin/writers/{vendor_id}/capacity-override-audit` (documented exceptional override audit logging with mandatory min-10-char justification into `auth_audit_events`)
+- Vendor dashboard (`/vendor/orders`) updated with live capacity metrics cards, availability badge, upcoming deadline display, and rejection notice.
+
+### 2. Smart Writer Marketplace Availability Sorting (Section 16)
+- Updated `GET /api/v1/writers` to default to `sort="availability"` using a single grouped query (`get_bulk_active_order_counts`, no N+1 queries).
+- Priority ranking: `0 active` → `1 active` → `2 active` → `3 active (full capacity)` → `unavailable`. Deterministic secondary tie-breaker: verified first, higher experience, `id ASC`.
+- Busy and full-capacity writers remain visible and clearly marked `Limited Availability` / `Currently Unavailable` on `WriterCard`.
+- Public schemas (`PublicWriterCard`, `PublicWriterDetail`) expose only `availability_label` and `can_accept_new_orders`—never exact order counts, client details, or deadlines.
+
+### 3. Exact Test Results
+- **Backend:** `compileall` exit `0`, `ruff check app tests alembic` → `All checks passed!` (exit `0`), `pytest -q` → **`47 passed, 2 warnings in 54.78s`** (includes new `tests/test_capacity_and_sorting.py`).
+- **Frontend:** `npm run typecheck` exit `0`, `npm run lint` → `No ESLint warnings or errors` (exit `0`), `npm run test` → **`7 passed (7)` files / `17 passed (17)` tests**, `npm run build` → **`Generating static pages (32/32)`**, exit `0`.
+
+### 4. Limitations
+- Live PostgreSQL `SELECT ... FOR UPDATE` concurrency verification remains pending (automated tests ran on in-memory SQLite).
+- No Git commit or push was executed.
+
+
+---
+
+## Phase 7 Final Audit Remediation (Completed)
+
+**Status:** Complete (uncommitted locally; pending review before commit/push)
+
+### 1. Exact Fixes Applied
+1. **Admin capacity route & audit-only override clarification** (`backend/app/api/v1/endpoints/admin_orders.py`):
+   - Verified and documented exact registered paths:
+     - `GET /api/v1/vendor/orders/capacity`
+     - `GET /api/v1/admin/orders/writers/{vendor_id}/capacity`
+     - `POST /api/v1/admin/orders/writers/{vendor_id}/capacity-override-audit`
+   - Added `404 Not Found` check when `VendorProfile` does not exist on both admin endpoints.
+   - Kept override functionality strictly **audit-only** (no 3-order limit bypass). Updated response to `status="audit_recorded_only"`, `override_executed=false`, `capacity_limit_enforced=true`, with event type `ADMIN_CAPACITY_OVERRIDE_REQUEST_LOGGED` and `outcome="AUDIT_ONLY"`.
+   - Fixed `AuthAuditEvent` bug caught by the new API-level test: replaced invalid `reason=` kwarg with `metadata_json={...}`.
+2. **Atomic quotation acceptance & rollback** (`backend/app/api/v1/endpoints/quotations.py`):
+   - Acquired `lock_vendor_for_capacity(db, req_obj.vendor_profile_id)` and executed `evaluate_writer_capacity(...)` **before** mutating `quote.status`, `req_obj.status`, `req_obj.accepted_quote_id`, or recording quotation status history.
+   - Added explicit `db.rollback()` on rejection and inside `try / except` around mutation + `create_order_from_accepted_quotation(...)` + `db.commit()`.
+3. **API-level integration test** (`backend/tests/test_capacity_and_sorting.py`):
+   - Added `test_api_fourth_order_rejected_atomically_and_admin_endpoints` verifying `409 Conflict` (`MAX_CAPACITY_REACHED`), `quote.status == "PENDING"`, `req_obj.status == "QUOTED"`, `req_obj.accepted_quote_id is None`, exactly 3 orders remaining, 0 `ACCEPTED` status-history entries committed, `404` for unknown `vendor_id`, and audit-only override response fields.
+4. **Medium/Low fixes:**
+   - Replaced deprecated `HTTP_422_UNPROCESSABLE_ENTITY` with `HTTP_422_UNPROCESSABLE_CONTENT` in `backend/app/services/chat.py`.
+   - Added `fileInputRef` reset in `frontend/src/components/chat/order-chat-panel.tsx` so native `<input type="file">` clears after successful upload.
+   - Documented `sort="availability"` in-memory scaling limitation in `docs/MARKETPLACE_ARCHITECTURE.md`.
+
+### 2. Exact Verification Results
+- **Backend (`backend/`):**
+  - `python -m compileall -q app alembic` → exit `0`
+  - `ruff check app tests alembic` → `All checks passed!` (exit `0`)
+  - `pytest -q` → **`48 passed, 1 warning in 40.51s`** (exit `0`)
+- **Frontend (`frontend/`):**
+  - `npm run typecheck` (`tsc --noEmit`) → exit `0`
+  - `npm run lint` (`next lint`) → `No ESLint warnings or errors` (exit `0`)
+  - `npm run test` (`vitest run`) → **`7 passed (7)` files, `17 passed (17)` tests** (exit `0`)
+  - `npm run build` (`next build`) → **`Generating static pages (32/32)`**, exit `0`
+
+### 3. Remaining Limitations (Unverified Locally)
+- Live PostgreSQL `SELECT ... FOR UPDATE` row-locking concurrency has **not** been executed locally (tests ran on in-memory SQLite).
+- Live ClamAV (`clamd`) malware scanning has **not** been executed locally (`MALWARE_SCAN_ENABLED=false`).
+- AWS S3 storage backend is not yet wired (`STORAGE_BACKEND=s3` returns `503`).
+- No Git commit or push was executed.
+
+
+---
+
+## Phase 7 Final Security Remediation — Read State, File Versioning & Storage Consistency
+
+**Status:** Complete (uncommitted locally; pending review before commit/push)
+
+### 1. Fixes Implemented
+1. **Read-state validation (`backend/app/api/v1/endpoints/chat.py`):**
+   - `mark_conversation_read()` rejects nonexistent or cross-conversation `last_read_message_id` with `400 Bad Request` before inserting/updating `OrderConversationReadState`. `null` remains supported.
+2. **Concurrent file version allocation (`backend/app/models/chat.py`, `backend/app/services/chat.py`, `backend/alembic/versions/0007_phase7_file_version_unique.py`):**
+   - Added reversible migration `0007_phase7_file_version_uq` (revising `0006_phase7_chat_files`) creating `uq_order_files_order_cat_name_version` on `(order_id, category, original_filename, version_number)`.
+   - Added `lock_order_for_file_versioning(db, order_id)` (`SELECT id FROM orders WHERE id = :id FOR UPDATE` on PostgreSQL only) covering both `next_file_version(...)` and `OrderFileRecord` insertion.
+   - `IntegrityError` rolls back, cleans up the orphaned upload key, and returns `409 Conflict` without overwriting existing records.
+3. **Storage/database failure consistency (`backend/app/api/v1/endpoints/chat.py`):**
+   - After `storage.save(storage_key, data)`, DB insert + `record_chat_audit(...)` + `db.commit()` run inside one transaction. On any failure, `db.rollback()` executes and best-effort `storage.delete(storage_key)` deletes only the newly created UUID object; cleanup errors are logged via `logger.warning(...)` without masking the original exception.
+
+### 2. Tests Added & Exact Results
+- Added `test_read_state_validation_and_storage_cleanup_on_db_failure` in `backend/tests/test_phase7_chat_and_files.py`.
+- **Backend:** `compileall` exit `0`, `ruff check app tests alembic` → `All checks passed!` (exit `0`), `pytest -q` → **`49 passed, 1 warning in 45.13s`** (exit `0`).
+- **Frontend:** `npm run typecheck` exit `0`, `npm run lint` → `No ESLint warnings or errors` (exit `0`), `npm run test` → **`7 passed (7)` files, `17 passed (17)` tests**, `npm run build` → **`Generating static pages (32/32)`**, exit `0`.
+
+### 3. Remaining Live-Infrastructure Limitations
+- PostgreSQL `SELECT ... FOR UPDATE` row-locking behavior (both capacity and file versioning) has **not** been tested against a live PostgreSQL server (SQLite used locally).
+- ClamAV (`clamd`) and AWS S3 storage remain unverified locally.
+- No Git commit or push was executed.

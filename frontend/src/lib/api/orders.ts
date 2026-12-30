@@ -313,6 +313,24 @@ export async function clientUpdateLogistics(
   });
 }
 
+export interface WriterCapacity {
+  vendor_profile_id: string;
+  active_order_count: number;
+  max_capacity: number;
+  available_slots: number;
+  overdue_order_count: number;
+  is_writer_available: boolean;
+  availability_label: "AVAILABLE" | "LIMITED_AVAILABILITY" | "CURRENTLY_UNAVAILABLE";
+  can_accept_order: boolean;
+  rejection_reason_code: string | null;
+  rejection_reason: string | null;
+  upcoming_deadlines: string[];
+}
+
+export async function getVendorCapacity(): Promise<WriterCapacity> {
+  return apiRequest<WriterCapacity>("/vendor/orders/capacity", baseOpts());
+}
+
 export async function listVendorOrders(
   params: {
     status?: string;

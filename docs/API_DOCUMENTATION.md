@@ -115,3 +115,26 @@ All mutations require `X-CSRF-Token` double-submit header and HttpOnly session c
 - `POST /api/v1/admin/orders/{order_id}/disputes/{dispute_id}/resolve` — Resolve dispute with optional `admin_notes` and `restore_order_status`.
 - `POST /api/v1/admin/orders/{order_id}/deadline-requests/{change_id}/review` — Approve/reject deadline extension.
 - `PUT /api/v1/admin/orders/{order_id}/logistics` — Update logistics status, assign handler, record proof refs & timestamps, sync order status.
+
+
+## Phase 7 — Secure Chat & Private File Endpoints
+
+All mutations require `X-CSRF-Token` and HttpOnly session cookies. Unauthorized orders/channels return `404`.
+
+- `GET /api/v1/orders/{order_id}/conversations` — List authorized conversations (auto-bootstraps all 3 channels lazily).
+- `GET /api/v1/conversations/{conversation_id}/messages` — Paginated message history (`page`, `page_size`).
+- `POST /api/v1/conversations/{conversation_id}/messages` — Send validated message (rate-limited, blocks locked conversations for non-admins).
+- `POST /api/v1/conversations/{conversation_id}/read` — Update authenticated user's read state.
+- `POST /api/v1/conversations/{conversation_id}/files` — Upload private attachment (multipart: `file`, `category`, optional `message_id`; rate-limited).
+- `GET /api/v1/conversations/{conversation_id}/files` — List attachment metadata (excludes `storage_key`).
+- `GET /api/v1/order-files/{file_id}/download` — Authenticated private download gated by channel authorization and scan status.
+- `POST /api/v1/admin/messages/{message_id}/moderate` — Admin moderation with mandatory reason (preserves immutable audit).
+- `POST /api/v1/admin/conversations/{conversation_id}/lock` — Admin lock/unlock conversation.
+- `GET /api/v1/admin/orders/{order_id}/chat-audit` — Admin-only chat and file audit trail.
+
+
+## Writer Workload & Capacity Endpoints
+
+- `GET /api/v1/vendor/orders/capacity` — Authenticated `VENDOR` live workload, active order count, max capacity (`3`), available slots, overdue count, upcoming deadlines, availability label, and acceptance status.
+- `GET /api/v1/admin/orders/writers/{vendor_id}/capacity` — `ADMIN` inspection of a writer's workload and capacity (`404` if `vendor_id` does not exist).
+- `POST /api/v1/admin/orders/writers/{vendor_id}/capacity-override-audit` — `ADMIN` + CSRF + mandatory min-10-char justification (`404` if `vendor_id` does not exist). **Audit-only:** records `ADMIN_CAPACITY_OVERRIDE_REQUEST_LOGGED` in `auth_audit_events` (`outcome="AUDIT_ONLY"`) and returns `status="audit_recorded_only"`, `override_executed=false`, `capacity_limit_enforced=true`. Does **not** bypass the hard 3-order limit.

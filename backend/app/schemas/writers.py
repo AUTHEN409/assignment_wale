@@ -8,8 +8,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-SortOption = Literal["recent", "experience_desc", "experience_asc", "name_asc", "name_desc"]
+SortOption = Literal[
+    "availability", "recent", "experience_desc", "experience_asc", "name_asc", "name_desc"
+]
 AvailabilityFilter = Literal["AVAILABLE", "UNAVAILABLE"]
+AvailabilityLabel = Literal["AVAILABLE", "LIMITED_AVAILABILITY", "CURRENTLY_UNAVAILABLE"]
 
 
 class PublicEducationItem(BaseModel):
@@ -73,6 +76,8 @@ class PublicWriterCard(BaseModel):
     languages: list[PublicLanguageItem] = Field(default_factory=list)
     work_preferences: list[str] = Field(default_factory=list)
     is_available: bool
+    availability_label: AvailabilityLabel = "AVAILABLE"
+    can_accept_new_orders: bool = True
     is_verified: bool
     verification_status: str
     portfolio_previews: list[PublicPortfolioPreview] = Field(default_factory=list)
@@ -96,6 +101,8 @@ class PublicWriterDetail(BaseModel):
     work_history: str | None = None
     is_verified: bool
     verification_status: str
+    availability_label: AvailabilityLabel = "AVAILABLE"
+    can_accept_new_orders: bool = True
     visible_sections: dict[str, bool] = Field(default_factory=dict)
     educations: list[PublicEducationItem] = Field(default_factory=list)
     subjects: list[PublicSubjectItem] = Field(default_factory=list)

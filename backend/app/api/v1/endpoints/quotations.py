@@ -32,6 +32,7 @@ from app.schemas.pricing import (
     QuotationRequestResponse,
     VendorQuoteCreate,
 )
+from app.services.capacity import evaluate_writer_capacity, lock_vendor_for_capacity
 from app.services.orders import create_order_from_accepted_quotation
 from app.services.pricing import (
     expire_stale_quotes,
@@ -285,30 +286,55 @@ def accept_quote(
             status_code=status.HTTP_409_CONFLICT, detail="Quotation has expired."
         )
 
+    # Validate writer capacity under row lock BEFORE mutating quotation or request state.
+    lock_vendor_for_capacity(db, req_obj.vendor_profile_id)
+    capacity = evaluate_writer_capacity(
+        db,
+        req_obj.vendor_profile_id,
+        proposed_deadline_at=req_obj.deadline_at,
+        proposed_complexity=req_obj.complexity_level,
+    )
+    if not capacity.can_accept_order:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"{capacity.rejection_reason_code}: {capacity.rejection_reason} "
+                f"(active={capacity.active_order_count}/{capacity.max_capacity})"
+            ),
+        )
+
     now = datetime.now(UTC)
     prev_req_status = req_obj.status
-    quote.status = QuotationStatus.ACCEPTED.value
-    quote.accepted_at = now
-    req_obj.status = QuotationRequestStatus.ACCEPTED.value
-    req_obj.accepted_quote_id = quote.id
+    try:
+        quote.status = QuotationStatus.ACCEPTED.value
+        quote.accepted_at = now
+        req_obj.status = QuotationRequestStatus.ACCEPTED.value
+        req_obj.accepted_quote_id = quote.id
 
-    record_quotation_status(
-        db,
-        request_obj=req_obj,
-        quotation_id=quote.id,
-        actor_user_id=ctx.user.id,
-        previous_status=prev_req_status,
-        new_status=QuotationRequestStatus.ACCEPTED.value,
-        reason="Client accepted quotation.",
-    )
-    # Phase 6: Automatically create exactly one Order atomically with quote acceptance.
-    create_order_from_accepted_quotation(
-        db,
-        quote=quote,
-        req_obj=req_obj,
-        actor_user_id=ctx.user.id,
-    )
-    db.commit()
+        record_quotation_status(
+            db,
+            request_obj=req_obj,
+            quotation_id=quote.id,
+            actor_user_id=ctx.user.id,
+            previous_status=prev_req_status,
+            new_status=QuotationRequestStatus.ACCEPTED.value,
+            reason="Client accepted quotation.",
+        )
+        # Phase 6: Automatically create exactly one Order atomically with quote acceptance.
+        create_order_from_accepted_quotation(
+            db,
+            quote=quote,
+            req_obj=req_obj,
+            actor_user_id=ctx.user.id,
+        )
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
     loaded = _load_request(db, req_obj.id)
     assert loaded is not None
     return serialize_quotation_request(db, loaded)

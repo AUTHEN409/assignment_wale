@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Play, Send } from "lucide-react";
 
+import { OrderChatPanel } from "@/components/chat/order-chat-panel";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { OrderTimeline } from "@/components/orders/order-timeline";
 import { ProfileShell } from "@/components/profiles/profile-shell";
@@ -323,6 +324,8 @@ export default function VendorOrderDetailPage() {
               <OrderTimeline history={order.status_history} />
             </CardContent>
           </Card>
+
+          <OrderChatPanel orderId={order.id} role="VENDOR" />
 
           {order.status !== "COMPLETED" && order.status !== "CANCELLED" ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

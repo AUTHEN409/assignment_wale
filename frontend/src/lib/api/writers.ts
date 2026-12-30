@@ -2,11 +2,17 @@ import { apiRequest } from "@/lib/api/client";
 import { env } from "@/lib/env";
 
 export type WriterSortOption =
+  | "availability"
   | "recent"
   | "experience_desc"
   | "experience_asc"
   | "name_asc"
   | "name_desc";
+
+export type WriterAvailabilityLabel =
+  | "AVAILABLE"
+  | "LIMITED_AVAILABILITY"
+  | "CURRENTLY_UNAVAILABLE";
 
 export interface PublicSubject {
   subject: string;
@@ -67,6 +73,8 @@ export interface PublicWriterCard {
   languages: PublicLanguage[];
   work_preferences: string[];
   is_available: boolean;
+  availability_label?: WriterAvailabilityLabel;
+  can_accept_new_orders?: boolean;
   is_verified: boolean;
   verification_status: string;
   portfolio_previews: PublicPortfolioPreview[];
@@ -88,6 +96,8 @@ export interface PublicWriterDetail {
   work_history: string | null;
   is_verified: boolean;
   verification_status: string;
+  availability_label?: WriterAvailabilityLabel;
+  can_accept_new_orders?: boolean;
   visible_sections: Record<string, boolean>;
   educations: PublicEducation[];
   subjects: PublicSubject[];

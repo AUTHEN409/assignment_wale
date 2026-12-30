@@ -46,6 +46,7 @@ from app.schemas.order import (
     OrderRevisionRequest,
     VendorOrderResponse,
 )
+from app.services.capacity import evaluate_writer_capacity
 from app.services.orders import (
     TERMINAL_ORDER_STATUSES,
     ensure_utc,
@@ -365,6 +366,31 @@ def client_update_logistics(
 # ---------------------------------------------------------------------------
 # VENDOR ORDER ENDPOINTS
 # ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/vendor/orders/capacity",
+    summary="Get authenticated writer's live workload, active slots, and capacity status",
+)
+def get_vendor_capacity(
+    ctx: VendorAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> dict:
+    vendor = _get_vendor_profile(db, ctx.user.id)
+    assessment = evaluate_writer_capacity(db, vendor.id)
+    return {
+        "vendor_profile_id": str(assessment.vendor_profile_id),
+        "active_order_count": assessment.active_order_count,
+        "max_capacity": assessment.max_capacity,
+        "available_slots": assessment.available_slots,
+        "overdue_order_count": assessment.overdue_order_count,
+        "is_writer_available": assessment.is_writer_available,
+        "availability_label": assessment.availability_label,
+        "can_accept_order": assessment.can_accept_order,
+        "rejection_reason_code": assessment.rejection_reason_code,
+        "rejection_reason": assessment.rejection_reason,
+        "upcoming_deadlines": assessment.upcoming_deadlines,
+    }
 
 
 @router.get("/vendor/orders", response_model=OrderListVendorResponse)
