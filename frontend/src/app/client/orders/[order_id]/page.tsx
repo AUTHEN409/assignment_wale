@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 
 import { OrderChatPanel } from "@/components/chat/order-chat-panel";
+import { ClientOrderRefundSection } from "@/components/orders/client-order-refund-section";
 import { ManualPaymentPanel } from "@/components/payments/manual-payment-panel";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { OrderTimeline } from "@/components/orders/order-timeline";
@@ -437,6 +438,8 @@ export default function ClientOrderDetailPage() {
               </Card>
             </div>
           ) : null}
+
+          <ClientOrderRefundSection orderId={order.id} />
         </div>
       )}
     </ProfileShell>

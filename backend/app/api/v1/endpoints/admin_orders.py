@@ -45,6 +45,7 @@ from app.services.orders import (
     TERMINAL_ORDER_STATUSES,
     ensure_utc,
     load_order_with_relations,
+    send_order_transition_email_after_commit,
     serialize_order_for_admin,
     serialize_order_summary_for_admin,
     sync_order_status_from_logistics,
@@ -282,6 +283,9 @@ def admin_change_order_status(
         reason=payload.reason,
     )
     db.commit()
+    send_order_transition_email_after_commit(
+        db, order=order, new_status=payload.new_status.value
+    )
     loaded = _require_order(db, order.id)
     return serialize_order_for_admin(db, loaded)
 
@@ -385,19 +389,23 @@ def admin_resolve_dispute(
     dispute.resolution_summary = payload.resolution_summary
     if payload.admin_notes is not None:
         dispute.admin_notes = payload.admin_notes
+    restored_status: str | None = None
     if payload.status in {DisputeStatus.RESOLVED, DisputeStatus.CLOSED}:
         dispute.resolved_by_user_id = ctx.user.id
         dispute.resolved_at = now
         if payload.restore_order_status is not None and order.status == OrderStatus.DISPUTED.value:
+            restored_status = payload.restore_order_status.value
             transition_order_status(
                 db,
                 order=order,
-                new_status=payload.restore_order_status.value,
+                new_status=restored_status,
                 actor_user_id=ctx.user.id,
                 actor_role="ADMIN",
                 reason=f"Dispute {payload.status.value}: {payload.resolution_summary}",
             )
     db.commit()
+    if restored_status is not None:
+        send_order_transition_email_after_commit(db, order=order, new_status=restored_status)
     loaded = _require_order(db, order.id)
     return serialize_order_for_admin(db, loaded)
 

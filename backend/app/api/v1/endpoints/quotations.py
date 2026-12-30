@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.rate_limit import rate_limiter
 from app.db.session import get_db
 from app.models.auth import RoleName
+from app.models.notification import NotificationType
 from app.models.pricing import (
     PolicyScope,
     Quotation,
@@ -34,6 +35,7 @@ from app.schemas.pricing import (
 )
 from app.services.capacity import evaluate_writer_capacity, lock_vendor_for_capacity
 from app.services.location import validate_service_location
+from app.services.notifications import create_notification, send_notification_email_safe
 from app.services.orders import create_order_from_accepted_quotation
 from app.services.pricing import (
     expire_stale_quotes,
@@ -217,6 +219,15 @@ def create_quotation_request(
         new_status=QuotationRequestStatus.REQUESTED.value,
         reason="Client submitted quotation request.",
     )
+    create_notification(
+        db,
+        user_id=vendor.user_id,
+        notification_type=NotificationType.QUOTATION_REQUESTED,
+        title="New quotation request",
+        body=f"You received a new quotation request: {req_obj.title}.",
+        link_url="/vendor/quotations",
+        dedupe_key=f"quote_req:{req_obj.id}:requested",
+    )
     db.commit()
     loaded = _load_request(db, req_obj.id)
     assert loaded is not None
@@ -370,13 +381,43 @@ def accept_quote(
             reason="Client accepted quotation.",
         )
         # Phase 6: Automatically create exactly one Order atomically with quote acceptance.
-        create_order_from_accepted_quotation(
+        created_order = create_order_from_accepted_quotation(
             db,
             quote=quote,
             req_obj=req_obj,
             actor_user_id=ctx.user.id,
         )
+        vendor_uid = db.scalar(
+            select(VendorProfile.user_id).where(VendorProfile.id == req_obj.vendor_profile_id)
+        )
+        if vendor_uid is not None:
+            create_notification(
+                db,
+                user_id=vendor_uid,
+                notification_type=NotificationType.QUOTATION_ACCEPTED,
+                title=f"Quotation accepted — {created_order.order_number}",
+                body="A client accepted your quotation and created an order.",
+                link_url=f"/vendor/orders/{created_order.id}",
+                dedupe_key=f"quote:{quote.id}:accepted:vendor",
+            )
+        create_notification(
+            db,
+            user_id=req_obj.client_user_id,
+            notification_type=NotificationType.ORDER_CONFIRMED,
+            title=f"Order {created_order.order_number} created",
+            body="Your quotation was accepted and your order is ready for payment.",
+            link_url=f"/client/orders/{created_order.id}",
+            dedupe_key=f"order:{created_order.id}:confirmed:client",
+        )
         db.commit()
+        if vendor_uid is not None:
+            send_notification_email_safe(
+                db,
+                user_id=vendor_uid,
+                subject=f"Quotation accepted — Order {created_order.order_number}",
+                body="A client accepted your quotation and a new order has been created.",
+                link_url=f"/vendor/orders/{created_order.id}",
+            )
     except HTTPException:
         db.rollback()
         raise
@@ -427,6 +468,19 @@ def reject_quote(
         new_status=QuotationRequestStatus.REJECTED.value,
         reason=payload.reason,
     )
+    vendor_uid = db.scalar(
+        select(VendorProfile.user_id).where(VendorProfile.id == req_obj.vendor_profile_id)
+    )
+    if vendor_uid is not None:
+        create_notification(
+            db,
+            user_id=vendor_uid,
+            notification_type=NotificationType.QUOTATION_REJECTED,
+            title="Quotation rejected",
+            body=f"The client rejected your quotation for {req_obj.title}.",
+            link_url="/vendor/quotations",
+            dedupe_key=f"quote:{quote.id}:rejected:vendor",
+        )
     db.commit()
     loaded = _load_request(db, req_obj.id)
     assert loaded is not None
@@ -623,7 +677,23 @@ def submit_vendor_quote(
         new_status=QuotationRequestStatus.QUOTED.value,
         reason=f"Vendor issued quote v{quote.version_number}.",
     )
+    create_notification(
+        db,
+        user_id=req_obj.client_user_id,
+        notification_type=NotificationType.QUOTATION_SENT,
+        title="New quotation received",
+        body=f"A writer issued quote v{quote.version_number} for {req_obj.title}.",
+        link_url=f"/client/quotations/{req_obj.id}",
+        dedupe_key=f"quote:{quote.id}:sent:client",
+    )
     db.commit()
+    send_notification_email_safe(
+        db,
+        user_id=req_obj.client_user_id,
+        subject=f"New quotation received for {req_obj.title}",
+        body=f"A writer sent quote v{quote.version_number} for your request.",
+        link_url=f"/client/quotations/{req_obj.id}",
+    )
     loaded = _load_request(db, req_obj.id)
     assert loaded is not None
     return serialize_quotation_request(db, loaded)
@@ -668,6 +738,15 @@ def vendor_reject_request(
         previous_status=prev_status,
         new_status=QuotationRequestStatus.REJECTED.value,
         reason=payload.reason,
+    )
+    create_notification(
+        db,
+        user_id=req_obj.client_user_id,
+        notification_type=NotificationType.QUOTATION_REJECTED,
+        title="Quotation request declined",
+        body=f"The writer declined your quotation request for {req_obj.title}.",
+        link_url=f"/client/quotations/{req_obj.id}",
+        dedupe_key=f"quote_req:{req_obj.id}:rejected:client",
     )
     db.commit()
     loaded = _load_request(db, req_obj.id)

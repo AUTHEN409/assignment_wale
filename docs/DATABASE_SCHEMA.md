@@ -166,3 +166,23 @@ Reversible Alembic migration revising `0011_phase9_accounting_payouts` (batch-al
   - `destination_verified_at` (`DateTime(timezone=True)`, nullable)
   - `destination_verification_note` (`Text`, nullable)
 - Reuses existing `ledger_accounts` table for per-vendor asset account `WRITER_RECEIVABLE:{vendor_profile_id}`.
+
+
+---
+
+## Phase 10 — Notifications (`0013_phase10_notifications`)
+
+Reversible Alembic migration revising `0012_phase9_recovery_refund_dest`:
+
+- **`notifications`**:
+  - `id` (`Uuid`, PK)
+  - `user_id` (`Uuid`, FK `users.id` `ON DELETE CASCADE`, indexed)
+  - `type` (`String(48)`, indexed)
+  - `title` (`String(160)`, NOT NULL)
+  - `body` (`Text`, NOT NULL)
+  - `link_url` (`String(255)`, nullable)
+  - `dedupe_key` (`String(160)`, UNIQUE, indexed, nullable)
+  - `is_read` (`Boolean`, default `false`, indexed)
+  - `read_at` (`DateTime(timezone=True)`, nullable)
+  - `created_at` (`DateTime(timezone=True)`, indexed)
+  - Composite index: `ix_notifications_user_read_created (user_id, is_read, created_at)`

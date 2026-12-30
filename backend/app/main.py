@@ -46,8 +46,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
         description=(
-            "Phase 1 foundation API for the Youth-Focused Academic Services Marketplace. "
-            "Business modules are intentionally deferred to subsequent phases."
+            "Assignment Wale API — Indore-focused academic services marketplace featuring "
+            "authentication, RBAC, profiles, discovery, quotations, orders, secure chat, "
+            "manual payments, double-entry accounting, payouts, refunds, and notifications."
         ),
         debug=resolved_settings.app_debug,
         docs_url=resolved_settings.docs_url,

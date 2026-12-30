@@ -46,6 +46,7 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
           ]
         : [
             { label: "Overview", href: "/admin", icon: "dashboard" as const, active: pathname === "/admin" },
+            { label: "Verifications", href: "/admin/verifications", icon: "shield" as const, active: pathname.startsWith("/admin/verifications") },
             { label: "Orders", href: "/admin/orders", icon: "orders" as const, active: pathname.startsWith("/admin/orders") },
             { label: "Payments", href: "/admin/payments", icon: "shield" as const, active: pathname.startsWith("/admin/payments") },
             { label: "Finance", href: "/admin/finance", icon: "shield" as const, active: pathname.startsWith("/admin/finance") },

@@ -218,6 +218,46 @@ export function markAdminRefundPaid(
   });
 }
 
+export interface AdminWriterBalanceItem {
+  vendor_profile_id: string;
+  display_name: string;
+  currency: string;
+  available_payable_balance: string;
+  outstanding_recoverable_balance: string;
+}
+
+export function fetchAdminWriterBalances(search?: string) {
+  const qs = search && search.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+  return apiRequest<AdminWriterBalanceItem[]>(`/admin/finance/writer-balances${qs}`);
+}
+
+export function requestClientRefund(
+  orderId: string,
+  payload: {
+    order_id: string;
+    payment_id: string;
+    amount: string;
+    payment_method: PayoutMethod;
+    reason: string;
+    destination_type: "ORIGINAL_SOURCE" | "UPI" | "BANK_TRANSFER";
+    destination_upi_id?: string | null;
+    destination_account_holder?: string | null;
+    destination_bank_name?: string | null;
+    destination_account_number?: string | null;
+    destination_ifsc_code?: string | null;
+    destination_ownership_confirmed: boolean;
+  },
+) {
+  return apiRequest<ManualRefund>(`/client/orders/${orderId}/refunds`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchClientOrderRefunds(orderId: string) {
+  return apiRequest<ManualRefund[]>(`/client/orders/${orderId}/refunds`);
+}
+
 export function fetchAdminFinancialAuditEvents(limit = 100) {
   return apiRequest<FinancialAuditEvent[]>(`/admin/finance/audit-events?limit=${limit}`);
 }

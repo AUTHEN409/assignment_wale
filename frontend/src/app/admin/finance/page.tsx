@@ -14,11 +14,13 @@ import {
   fetchAdminLedger,
   fetchAdminPayouts,
   fetchAdminRefunds,
+  fetchAdminWriterBalances,
   markAdminRefundPaid,
   recordAdminPayout,
   rejectAdminRefund,
   verifyAdminRefundDestination,
   type AdminFinanceSummary,
+  type AdminWriterBalanceItem,
   type FinancialAuditEvent,
   type JournalEntry,
   type ManualRefund,
@@ -41,6 +43,9 @@ export default function AdminFinancePage() {
   const [notice, setNotice] = React.useState<string | null>(null);
 
   const [vendorProfileId, setVendorProfileId] = React.useState("");
+  const [writerSearch, setWriterSearch] = React.useState("");
+  const [writerBalances, setWriterBalances] = React.useState<AdminWriterBalanceItem[]>([]);
+  const [writerBalancesError, setWriterBalancesError] = React.useState<string | null>(null);
   const [payoutAmount, setPayoutAmount] = React.useState("");
   const [payoutMethod, setPayoutMethod] = React.useState<PayoutMethod>("UPI");
   const [payoutRef, setPayoutRef] = React.useState("");
@@ -53,18 +58,31 @@ export default function AdminFinancePage() {
     try {
       setLoading(true);
       setError(null);
-      const [s, p, r, l, a] = await Promise.all([
+      setWriterBalancesError(null);
+      const [s, p, r, l, a, wbRes] = await Promise.all([
         fetchAdminFinanceSummary(),
         fetchAdminPayouts(),
         fetchAdminRefunds(),
         fetchAdminLedger(50, 0),
         fetchAdminFinancialAuditEvents(50),
+        fetchAdminWriterBalances()
+          .then((items) => ({ ok: true as const, items }))
+          .catch((err: unknown) => ({
+            ok: false as const,
+            error: err instanceof Error ? err.message : "Failed to load writer balances.",
+          })),
       ]);
       setSummary(s);
       setPayouts(p);
       setRefunds(r);
       setLedger(l);
       setAuditEvents(a);
+      if (wbRes.ok) {
+        setWriterBalances(wbRes.items);
+      } else {
+        setWriterBalances([]);
+        setWriterBalancesError(wbRes.error);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load finance dashboard.");
     } finally {
@@ -239,14 +257,49 @@ export default function AdminFinancePage() {
             </CardHeader>
             <CardContent>
               <form onSubmit={handleRecordPayout} className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="vendor-id">Vendor Profile ID (UUID)</Label>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="writer-search">Search &amp; Select Writer</Label>
+                  {writerBalancesError ? (
+                    <div
+                      role="alert"
+                      className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200"
+                    >
+                      Writer balance selector unavailable ({writerBalancesError}). Other finance
+                      sections remain usable. Refresh to retry.
+                    </div>
+                  ) : null}
                   <Input
+                    id="writer-search"
+                    value={writerSearch}
+                    onChange={(e) => setWriterSearch(e.target.value)}
+                    placeholder="Filter writers by name..."
+                    disabled={Boolean(writerBalancesError)}
+                  />
+                  <select
                     id="vendor-id"
                     value={vendorProfileId}
                     onChange={(e) => setVendorProfileId(e.target.value)}
                     required
-                  />
+                    disabled={Boolean(writerBalancesError)}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
+                  >
+                    <option value="">
+                      {writerBalancesError ? "Writer list unavailable" : "Select a writer..."}
+                    </option>
+                    {writerBalances
+                      .filter((w) =>
+                        writerSearch.trim()
+                          ? w.display_name.toLowerCase().includes(writerSearch.trim().toLowerCase())
+                          : true,
+                      )
+                      .map((w) => (
+                        <option key={w.vendor_profile_id} value={w.vendor_profile_id}>
+                          {w.display_name} — Payable: {w.currency}{" "}
+                          {Number(w.available_payable_balance).toFixed(2)} | Recoverable:{" "}
+                          {w.currency} {Number(w.outstanding_recoverable_balance).toFixed(2)}
+                        </option>
+                      ))}
+                  </select>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="payout-amount">Amount (INR)</Label>

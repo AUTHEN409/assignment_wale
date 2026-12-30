@@ -200,3 +200,17 @@ All mutations require `X-CSRF-Token` and HttpOnly session cookies. Unauthorized 
 - `POST /api/v1/client/orders/{order_id}/refunds` now requires `destination_ownership_confirmed: true` and `destination_type` (`ORIGINAL_SOURCE` | `UPI` | `BANK_TRANSFER`) plus matching destination fields. Responses return masked fields only (`destination_upi_masked`, `destination_account_number_masked`, `destination_ifsc_masked`).
 - `GET /api/v1/vendor/earnings` now includes `outstanding_recoverable_balance`, `recovered_from_future_earnings`, and `recovery_history`.
 - `GET /api/v1/admin/finance/summary` now includes `writer_receivable_balance`, `writer_receivables`, and `recovery_history`.
+
+
+---
+
+## Phase 10 — Notifications & Operational APIs
+
+### Notifications (Authenticated User Only)
+- `GET /api/v1/notifications?page=1&page_size=20&unread_only=false` — Paginated notifications strictly scoped to the authenticated user.
+- `GET /api/v1/notifications/unread-count` — Returns `{ unread_count }`.
+- `POST /api/v1/notifications/{notification_id}/read` *(CSRF required)* — Idempotently marks a single owned notification as read (`404` on cross-user access).
+- `POST /api/v1/notifications/read-all` *(CSRF required)* — Marks all unread notifications for the authenticated user as read.
+
+### Admin Finance Writer Balance Selector
+- `GET /api/v1/admin/finance/writer-balances?search=...` *(ADMIN only)* — Returns `vendor_profile_id`, `display_name`, `available_payable_balance`, and `outstanding_recoverable_balance`. Private payout account details (`upi_id`, `account_number`, `ifsc_code`) are excluded.

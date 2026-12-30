@@ -86,3 +86,28 @@ class EmailService:
                 ),
             )
         )
+
+    def send_notification_email(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        body: str,
+        link_url: str | None = None,
+    ) -> None:
+        """Send a safe, synchronous transactional notification email.
+
+        Never pass passwords, tokens, raw bank numbers, UPI IDs, or IFSC codes.
+        Note: Delivery is synchronous (no background queue/outbox in Phase 10).
+        """
+        full_body = body
+        if link_url:
+            abs_url = f"{self.settings.frontend_url.rstrip('/')}{link_url}"
+            full_body = f"{body}\n\nOpen in Assignment Wale:\n{abs_url}"
+        self.send(
+            EmailPayload(
+                to_email=to_email,
+                subject=subject[:180],
+                text_body=full_body,
+            )
+        )

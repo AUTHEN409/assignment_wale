@@ -132,3 +132,14 @@
 - **No Hidden Negative Balances**: `WRITER_PAYABLE` is floored at `0.00` during refund reversals; any already-paid excess is explicitly booked to `WRITER_RECEIVABLE:{vendor_id}` (`ASSET`) and transparently surfaced on both `/vendor/earnings` and `/admin/finance`.
 - **Masked Refund Destinations**: Raw UPI IDs, bank account numbers, and IFSC codes are never returned in API responses or written to audit logs. Only masked values (`cl***@okaxis`, `********9012`, `HDFC*******`) are exposed to the owning client (`404` for other clients, `403` for writers) and authorized admins.
 - **Sequential Refund Gates**: `verify-destination` → `approve` → `mark-paid` (with unique UTR). Skipping any gate returns `409 Conflict`.
+
+
+---
+
+## Phase 10 — Notification & Financial Rate-Limit Controls
+- **Notification Privacy & Isolation**: Notifications are strictly scoped to `user_id` (`404` on cross-user access), exclude private chat message text, and never store passwords, tokens, raw bank numbers, UPI IDs, or IFSC codes. All read mutations require double-submit CSRF tokens.
+- **Financial Endpoint Rate Limiting**:
+  - `PUT /api/v1/vendor/payout-account`: `10` requests / `300s` per user
+  - `POST /api/v1/client/orders/{order_id}/refunds`: `10` requests / `300s` per user
+  - `POST /api/v1/admin/finance/payouts`: `20` requests / `60s` per admin user
+- **Writer Balance Listing Privacy**: `GET /api/v1/admin/finance/writer-balances` requires `ADMIN` and intentionally omits private vendor payout account fields.

@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     app_name: str = Field(default="Acadly API", description="Public API display name")
     app_env: AppEnvironment = Field(default="development", description="Runtime environment")
     app_debug: bool = Field(default=False, description="Enable debug mode (never true in prod)")
-    app_version: str = Field(default="0.2.0", description="Semantic API version")
+    app_version: str = Field(default="1.0.0", description="Semantic API version")
     api_v1_prefix: str = Field(default="/api/v1", description="Base prefix for API v1 routes")
     log_level: str = Field(default="INFO", description="Root logging level")
     frontend_url: str = Field(

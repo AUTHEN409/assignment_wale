@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.models.notification import NotificationType
 from app.models.order import (
     LogisticsStatus,
     Order,
@@ -59,6 +60,11 @@ from app.services.accounting import post_order_completed_entry
 from app.services.capacity import (
     evaluate_writer_capacity,
     lock_vendor_for_capacity,
+)
+from app.services.notifications import (
+    create_notification,
+    notify_admins,
+    send_notification_email_safe,
 )
 
 TERMINAL_ORDER_STATUSES: frozenset[str] = frozenset(
@@ -372,18 +378,132 @@ def transition_order_status(
     elif new_status == OrderStatus.CANCELLED.value:
         order.cancelled_at = now
 
-    db.add(
-        OrderStatusHistory(
-            order_id=order.id,
-            actor_user_id=actor_user_id,
-            actor_role=actor_role,
-            previous_status=prev_status,
-            new_status=new_status,
-            reason=reason,
-            created_at=now,
-        )
+    history = OrderStatusHistory(
+        order_id=order.id,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
+        previous_status=prev_status,
+        new_status=new_status,
+        reason=reason,
+        created_at=now,
     )
+    db.add(history)
+    # Flush so history.id is populated for stable per-transition deduplication keys.
+    db.flush()
+
+    # Phase 10: Transaction-safe order lifecycle notifications (rolled back if tx fails).
+    # Email dispatch is intentionally NOT performed here — callers MUST call
+    # send_order_transition_email_after_commit() ONLY after db.commit() succeeds.
+    vendor_user_id = db.scalar(
+        select(VendorProfile.user_id).where(VendorProfile.id == order.vendor_profile_id)
+    )
+    if new_status == OrderStatus.SUBMITTED.value:
+        create_notification(
+            db,
+            user_id=order.client_user_id,
+            notification_type=NotificationType.ORDER_SUBMITTED,
+            title=f"Order {order.order_number} submitted",
+            body="The writer has submitted work for your review.",
+            link_url=f"/client/orders/{order.id}",
+            dedupe_key=f"order:{order.id}:history:{history.id}:client",
+        )
+    elif new_status == OrderStatus.COMPLETED.value:
+        title = f"Order {order.order_number} completed"
+        create_notification(
+            db,
+            user_id=order.client_user_id,
+            notification_type=NotificationType.ORDER_COMPLETED,
+            title=title,
+            body="Order delivery is confirmed complete.",
+            link_url=f"/client/orders/{order.id}",
+            dedupe_key=f"order:{order.id}:history:{history.id}:client",
+        )
+        if vendor_user_id is not None:
+            create_notification(
+                db,
+                user_id=vendor_user_id,
+                notification_type=NotificationType.ORDER_COMPLETED,
+                title=title,
+                body="Earnings are now available in your Earnings dashboard.",
+                link_url="/vendor/earnings",
+                dedupe_key=f"order:{order.id}:history:{history.id}:vendor",
+            )
+    elif new_status == OrderStatus.DISPUTED.value:
+        notify_admins(
+            db,
+            notification_type=NotificationType.ORDER_DISPUTED,
+            title=f"Order {order.order_number} disputed",
+            body="A dispute was opened and requires administrative review.",
+            link_url=f"/admin/orders/{order.id}",
+            dedupe_prefix=f"order:{order.id}:history:{history.id}:admin",
+        )
+        if vendor_user_id is not None and vendor_user_id != actor_user_id:
+            create_notification(
+                db,
+                user_id=vendor_user_id,
+                notification_type=NotificationType.ORDER_DISPUTED,
+                title=f"Order {order.order_number} disputed",
+                body="A dispute has been raised on this order.",
+                link_url=f"/vendor/orders/{order.id}",
+                dedupe_key=f"order:{order.id}:history:{history.id}:vendor",
+            )
+        if order.client_user_id != actor_user_id:
+            create_notification(
+                db,
+                user_id=order.client_user_id,
+                notification_type=NotificationType.ORDER_DISPUTED,
+                title=f"Order {order.order_number} disputed",
+                body="A dispute has been raised on this order.",
+                link_url=f"/client/orders/{order.id}",
+                dedupe_key=f"order:{order.id}:history:{history.id}:client",
+            )
+    else:
+        for target_uid, link, label in [
+            (order.client_user_id, f"/client/orders/{order.id}", "client"),
+            (vendor_user_id, f"/vendor/orders/{order.id}", "vendor"),
+        ]:
+            if target_uid is not None and target_uid != actor_user_id:
+                create_notification(
+                    db,
+                    user_id=target_uid,
+                    notification_type=NotificationType.ORDER_STATUS_CHANGED,
+                    title=f"Order {order.order_number} updated",
+                    body=f"Status changed from {prev_status} to {new_status}.",
+                    link_url=link,
+                    dedupe_key=f"order:{order.id}:history:{history.id}:{label}",
+                )
     return order
+
+
+def send_order_transition_email_after_commit(
+    db: Session,
+    *,
+    order: Order,
+    new_status: str,
+) -> bool:
+    """Dispatch order lifecycle email alerts strictly AFTER db.commit() succeeds."""
+    if new_status == OrderStatus.SUBMITTED.value:
+        return send_notification_email_safe(
+            db,
+            user_id=order.client_user_id,
+            subject=f"Order {order.order_number} submitted",
+            body="The writer has submitted work for your review.",
+            link_url=f"/client/orders/{order.id}",
+        )
+    if new_status == OrderStatus.COMPLETED.value:
+        vendor_user_id = db.scalar(
+            select(VendorProfile.user_id).where(VendorProfile.id == order.vendor_profile_id)
+        )
+        if vendor_user_id is None:
+            return False
+        return send_notification_email_safe(
+            db,
+            user_id=vendor_user_id,
+            subject=f"Order {order.order_number} completed",
+            body="Order delivery is confirmed. Your earnings are now available for payout.",
+            link_url="/vendor/earnings",
+        )
+    return False
 
 
 def sync_order_status_from_logistics(

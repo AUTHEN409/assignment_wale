@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, require_roles, verify_csrf_token
 from app.db.session import get_db
 from app.models.auth import RoleName
+from app.models.notification import NotificationType
 from app.models.profile import VendorProfile, VendorProfileStatus
 from app.schemas.profile import (
     AdminVendorVerificationListItem,
@@ -20,6 +21,7 @@ from app.schemas.profile import (
     PaginatedVendorVerificationsResponse,
     VendorProfileResponse,
 )
+from app.services.notifications import create_notification, send_notification_email_safe
 from app.services.profiles import admin_transition_verification
 
 router = APIRouter(prefix="/admin/vendor-verifications", tags=["Admin Verification"])
@@ -123,6 +125,23 @@ def approve_vendor_verification(
         new_status=VendorProfileStatus.VERIFIED,
         reason=payload.reason,
     )
+    create_notification(
+        db,
+        user_id=updated.user_id,
+        notification_type=NotificationType.VERIFICATION_APPROVED,
+        title="Vendor profile verified",
+        body="Your writer profile has been approved and verified.",
+        link_url="/vendor/profile/verification",
+        dedupe_key=f"verification:{updated.id}:approved:{updated.updated_at.isoformat()}",
+    )
+    db.commit()
+    send_notification_email_safe(
+        db,
+        user_id=updated.user_id,
+        subject="Your Assignment Wale writer profile is verified",
+        body="Congratulations! Your writer profile has been approved.",
+        link_url="/vendor/profile/verification",
+    )
     return VendorProfileResponse.model_validate(updated, from_attributes=True)
 
 
@@ -146,6 +165,23 @@ def reject_vendor_verification(
         action="REJECTED",
         new_status=VendorProfileStatus.REJECTED,
         reason=payload.reason.strip(),
+    )
+    create_notification(
+        db,
+        user_id=updated.user_id,
+        notification_type=NotificationType.VERIFICATION_REJECTED,
+        title="Vendor verification rejected",
+        body="Your verification request was rejected. Review the feedback and resubmit.",
+        link_url="/vendor/profile/verification",
+        dedupe_key=f"verification:{updated.id}:rejected:{updated.updated_at.isoformat()}",
+    )
+    db.commit()
+    send_notification_email_safe(
+        db,
+        user_id=updated.user_id,
+        subject="Update on your Assignment Wale verification",
+        body="Your writer profile verification was rejected. Please review the feedback.",
+        link_url="/vendor/profile/verification",
     )
     return VendorProfileResponse.model_validate(updated, from_attributes=True)
 

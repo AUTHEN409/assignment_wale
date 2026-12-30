@@ -34,6 +34,8 @@ from app.models.chat import (
     OrderFileRecord,
     OrderMessage,
 )
+from app.models.notification import NotificationType
+from app.models.profile import VendorProfile
 from app.schemas.chat import (
     AdminConversationLockRequest,
     ChatAuditEventResponse,
@@ -62,6 +64,7 @@ from app.services.chat import (
     serialize_message,
 )
 from app.services.malware_scanner import get_malware_scanner
+from app.services.notifications import create_notification, notify_admins
 from app.services.storage import (
     build_order_storage_key,
     get_storage_backend,
@@ -199,6 +202,81 @@ def send_conversation_message(
             action="ADMIN_MESSAGE_SENT",
             detail=f"Channel={conv.channel}",
         )
+
+    # Phase 10: Notify authorized participants EXCEPT sender; NEVER include message body.
+    vendor_uid = db.scalar(
+        select(VendorProfile.user_id).where(VendorProfile.id == order.vendor_profile_id)
+    )
+    if conv.channel == ConversationChannel.CLIENT_VENDOR_ADMIN_GROUP.value:
+        if order.client_user_id != ctx.user.id:
+            create_notification(
+                db,
+                user_id=order.client_user_id,
+                notification_type=NotificationType.CHAT_MESSAGE,
+                title=f"New message on {order.order_number}",
+                body="You have a new message in your order conversation.",
+                link_url=f"/client/orders/{order.id}",
+                dedupe_key=f"chat:{msg.id}:{order.client_user_id}",
+            )
+        if vendor_uid is not None and vendor_uid != ctx.user.id:
+            create_notification(
+                db,
+                user_id=vendor_uid,
+                notification_type=NotificationType.CHAT_MESSAGE,
+                title=f"New message on {order.order_number}",
+                body="You have a new message in your order conversation.",
+                link_url=f"/vendor/orders/{order.id}",
+                dedupe_key=f"chat:{msg.id}:{vendor_uid}",
+            )
+        if actor_role != "ADMIN":
+            notify_admins(
+                db,
+                notification_type=NotificationType.CHAT_MESSAGE,
+                title=f"New message on {order.order_number}",
+                body="A new message was posted in the order group chat.",
+                link_url=f"/admin/orders/{order.id}",
+                dedupe_prefix=f"chat:{msg.id}:admin",
+            )
+    elif conv.channel == ConversationChannel.ADMIN_CLIENT.value:
+        if actor_role == "ADMIN":
+            create_notification(
+                db,
+                user_id=order.client_user_id,
+                notification_type=NotificationType.CHAT_MESSAGE,
+                title=f"Admin message on {order.order_number}",
+                body="An administrator sent you a message.",
+                link_url=f"/client/orders/{order.id}",
+                dedupe_key=f"chat:{msg.id}:{order.client_user_id}",
+            )
+        else:
+            notify_admins(
+                db,
+                notification_type=NotificationType.CHAT_MESSAGE,
+                title=f"Client message on {order.order_number}",
+                body="A client sent a message in the private admin chat.",
+                link_url=f"/admin/orders/{order.id}",
+                dedupe_prefix=f"chat:{msg.id}:admin",
+            )
+    elif conv.channel == ConversationChannel.ADMIN_VENDOR.value:
+        if actor_role == "ADMIN" and vendor_uid is not None:
+            create_notification(
+                db,
+                user_id=vendor_uid,
+                notification_type=NotificationType.CHAT_MESSAGE,
+                title=f"Admin message on {order.order_number}",
+                body="An administrator sent you a message.",
+                link_url=f"/vendor/orders/{order.id}",
+                dedupe_key=f"chat:{msg.id}:{vendor_uid}",
+            )
+        elif actor_role != "ADMIN":
+            notify_admins(
+                db,
+                notification_type=NotificationType.CHAT_MESSAGE,
+                title=f"Writer message on {order.order_number}",
+                body="A writer sent a message in the private admin chat.",
+                link_url=f"/admin/orders/{order.id}",
+                dedupe_prefix=f"chat:{msg.id}:admin",
+            )
 
     db.commit()
     loaded = db.scalar(

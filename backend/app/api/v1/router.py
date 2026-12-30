@@ -14,6 +14,7 @@ from app.api.v1.endpoints import (
     locations,
     manual_payments,
     media,
+    notifications,
     orders,
     portals,
     pricing,
@@ -41,3 +42,4 @@ api_v1_router.include_router(admin_orders.router)
 api_v1_router.include_router(chat.router)
 api_v1_router.include_router(manual_payments.router)
 api_v1_router.include_router(accounting.router)
+api_v1_router.include_router(notifications.router)

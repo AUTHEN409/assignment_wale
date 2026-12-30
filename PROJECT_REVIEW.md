@@ -952,3 +952,122 @@ Remediated both confirmed Phase 9 financial gaps without modifying migrations `0
 - **Frontend Tests:** `npm run test` (`vitest run`) → **`9 passed (9)` files / `21 passed (21)` tests**
 - **Frontend Build:** `npm run build` (`next build`) → **`37/37` static pages generated**, exit `0`
 - **Git Status:** No `git add`, `git commit`, or `git push` performed. Phase 10 not started.
+
+
+---
+
+## Phase 10 — Notifications, Portal Completion & Operational UI
+
+### Summary
+Completed Phase 10A–10G without modifying migrations `0001`–`0012`, introducing WebSockets/Redis/S3/ClamAV/Terraform/ratings, performing any Git operations, or starting Phase 11:
+- **10A (Notification System):** Reversible migration `0013_phase10_notifications` adding `notifications` table (`dedupe_key` unique, ownership & composite indexes), transaction-safe `create_notification()` / `notify_admins()`, best-effort synchronous `send_notification_email_safe()`, and 4 authenticated REST endpoints (`/notifications`, `/unread-count`, `/{id}/read`, `/read-all`) with CSRF and `404` cross-user isolation. Wired event hooks across quotations, orders, manual payments, accounting (payouts/refunds), chat (excluding sender and message body), and vendor verifications.
+- **10B (Notification Bell):** Replaced static bell in `DashboardLayout` with live `NotificationBell` (unread badge, popover, mark-read, mark-all-read, navigation, loading/empty/error states).
+- **10C (Real Portal Dashboards):** Replaced all 3 Phase 1 `DashboardPlaceholder` pages (`/client`, `/vendor`, `/admin`) with live data-backed overviews preserving Phase 9 writer recovery transparency.
+- **10D (Admin Vendor Verification UI):** Created `/admin/verifications` wired to `/api/v1/admin/vendor-verifications` with status filtering, detail review, confirmation dialogs, and review notes; added nav entry in `profile-shell.tsx`.
+- **10E (Client Refund UI):** Created `ClientOrderRefundSection` mounted in `/client/orders/[order_id]` supporting `ORIGINAL_SOURCE`, `UPI`, `BANK_TRANSFER`, mandatory ownership confirmation, masked destination history, and sequential status display.
+- **10F (Admin Finance Writer Selector):** Added `GET /api/v1/admin/finance/writer-balances` (`ADMIN` only, omits private payout account details) and replaced manual UUID input on `/admin/finance` with a searchable writer balance selector.
+- **10G (Targeted Hygiene):** Added rate limits to `upsert_vendor_payout_account` (`10/300s`), `request_client_refund` (`10/300s`), and `record_admin_payout` (`20/60s`). Updated stale FastAPI OpenAPI description (`main.py`) and `app_version` (`1.0.0`).
+
+### Exact Verification Results
+- **Alembic:** `alembic heads` → `0013_phase10_notifications (head)` (single linear head)
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`61 passed, 1 warning in 126.08s`** (`3` new Phase 10 tests + `58` Phase 1–9 tests; warning: `StarletteDeprecationWarning` for `httpx` with `starlette.testclient`)
+- **Frontend Typecheck:** `npm run typecheck` (`tsc --noEmit`) → exit `0`
+- **Frontend Lint:** `npm run lint` (`next lint`) → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` (`vitest run`) → **`10 passed (10)` files / `23 passed (23)` tests**
+- **Frontend Build:** `npm run build` (`next build`) → **`38/38` static pages generated**, exit `0`
+
+### Remaining Limitations & Staging Requirements
+- Automated backend tests use in-memory SQLite; live PostgreSQL migration execution (`0001`→`0013`) and concurrent row locking must be validated in staging before production rollout.
+- Notification email delivery is synchronous best-effort (no background queue/outbox in Phase 10).
+- Frontend tests cover API client wrappers and OAuth guard only; browser E2E/component tests remain a future improvement.
+- No `git add`, `git commit`, `git reset`, `git checkout`, or `git push` was run. Phase 11 has not been started.
+
+
+---
+
+## Phase 10 Targeted Remediation — Post-Commit Emails, Submission Deduplication & Tests
+
+### Exact Changes
+- **Post-Commit Order Emails (`backend/app/services/orders.py`, `backend/app/api/v1/endpoints/orders.py`, `backend/app/api/v1/endpoints/admin_orders.py`):**
+  - Removed both `send_notification_email_safe()` calls from inside `transition_order_status()`.
+  - Added `send_order_transition_email_after_commit()` and invoked it strictly **after `db.commit()`** at all 4 endpoint call sites capable of transitioning to `SUBMITTED` or `COMPLETED`.
+  - In-app notifications remain inside the caller's DB transaction and roll back atomically if the transaction fails.
+- **Repeated Submission Deduplication (`backend/app/services/orders.py`):**
+  - Flushed the new `OrderStatusHistory` row inside `transition_order_status()` to populate `history.id`.
+  - Switched order notification `dedupe_key` to `order:{order.id}:history:{history.id}:{recipient}` (and `dedupe_prefix` for admin dispute alerts), so every genuine revision-resubmission creates a distinct notification while retries of the same transition remain deduplicated.
+- **New Automated Tests (`backend/tests/test_phase10_notifications_and_ops.py`):**
+  - `test_chat_notification_excludes_sender_and_hides_message_body`
+  - `test_refund_and_admin_payout_rate_limits` (`429` on both refund and admin payout endpoints)
+  - `test_repeated_submission_dedupe_and_post_commit_email_safety` (verifies zero email before commit, rollback leaves zero notifications, SMTP failure after commit does not roll back `SUBMITTED`, and repeated `SUBMITTED` cycles emit distinct notifications)
+
+### Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`64 passed, 1 warning in 138.82s`** (`6` Phase 10 tests + `58` Phase 1–9 tests)
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` → **`10 passed (10)` files / `23 passed (23)` tests**
+- **Frontend Build:** `npm run build` → **`38/38` static pages generated**, exit `0`
+- **Migrations:** `0001`–`0013` untouched (`git diff --name-only backend/alembic/versions/` is empty).
+- **Git:** No mutating Git commands, commits, or pushes performed. Phase 11 not started.
+- **Staging Requirement:** Live PostgreSQL migration (`0001`→`0013`) and concurrent row-locking validation remain required in staging before production rollout.
+
+
+---
+
+## Phase 10 Final Remediation — Dashboard Partial Error States & Finance Selector Isolation
+
+### Exact Files Changed
+- `frontend/src/app/client/page.tsx`
+- `frontend/src/app/vendor/page.tsx`
+- `frontend/src/app/admin/page.tsx`
+- `frontend/src/app/admin/finance/page.tsx`
+- `PROJECT_REVIEW.md`
+
+### Implementation Details
+- **Client, Vendor & Admin Dashboards:** Replaced silent `.catch(() => [])` / `.catch(() => null)` / zero-value fallbacks with `Promise.allSettled([...])`. Each failed widget records an error message displayed in a visible `role="alert"` banner; failed KPI cards render `"—"` instead of `0`, failed list cards render their error message instead of empty-state text, and the admin ledger reconciliation badge renders `"Unavailable"` when finance summary loading fails. Successfully loaded widgets always remain visible.
+- **Admin Finance Writer-Balance Selector Isolation:** Caught `fetchAdminWriterBalances()` errors independently from summary/payouts/refunds/ledger/auditEvents inside `loadAll()`. On failure, an inline `role="alert"` warning is shown inside the payout card and the selector is disabled while all other finance sections remain fully usable.
+
+### Verification Results
+- **Frontend Typecheck:** `npm run typecheck` (`tsc --noEmit`) → exit `0`
+- **Frontend Lint:** `npm run lint` (`next lint`) → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` (`vitest run`) → **`10 passed (10)` files / `23 passed (23)` tests**
+- **Frontend Build:** `npm run build` (`next build`) → **`38/38` static pages generated**, exit `0`
+
+### Remaining Limitations
+- No React Testing Library / Playwright component tests exist yet to directly simulate partial API failures in the browser (Vitest covers API client wrappers and OAuth guard only).
+- No database migrations were modified. No Git mutations were performed. Phase 11 has not been started.
+
+
+---
+
+## Phase 10 Refund Flow Final Remediation
+
+### Root Causes
+1. `request_client_refund()` read the target `ManualPayment` with `db.get()` without PostgreSQL row-level locking (`SELECT ... FOR UPDATE`), leaving a race window where concurrent requests against the same payment could read the same cumulative prior refund total and exceed `payment.amount`.
+2. `ClientOrderRefundSection` silently converted payment and refund-history API errors into empty arrays via `.catch(() => [])`, auto-picked only the first `SUCCEEDED` payment when multiple existed, did not compute/enforce remaining refundable balance per payment, and lacked a synchronous duplicate-submit ref guard.
+
+### Exact Files Created / Modified
+- **Modified:**
+  - `backend/app/api/v1/endpoints/accounting.py` (added `_lock_payment_for_refund()` using `with_for_update()` on PostgreSQL inside `request_client_refund()`)
+  - `backend/tests/test_phase10_notifications_and_ops.py` (added `test_refund_cumulative_balance_rejected_exclusion_and_multi_payment_isolation`)
+  - `frontend/src/components/orders/client-order-refund-section.tsx` (added `computeRemainingRefundable()`, multi-payment selector, `Promise.allSettled` partial-error states with Retry buttons, JS validation with `noValidate`, `useRef` duplicate-submission guard, clean UTF-8 em dashes)
+  - `PROJECT_REVIEW.md`
+- **Created:**
+  - `frontend/src/components/orders/client-order-refund-section.test.ts`
+
+### Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`65 passed, 1 warning in 120.01s`** (`7` Phase 10 tests + `58` Phase 1–9 tests)
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` → **`11 passed (11)` files / `25 passed (25)` tests**
+- **Frontend Build:** `npm run build` → **`38/38` static pages generated**, exit `0`
+
+### PostgreSQL & Production Limitations
+- No API contract breaking changes.
+- Automated tests run on in-memory SQLite (where `SELECT ... FOR UPDATE` is a no-op). The PostgreSQL dialect compilation test asserts `FOR UPDATE` SQL generation, but **live PostgreSQL migration (`0001`→`0013`) and concurrent two-session refund/payout/recovery tests remain mandatory in staging before production deployment**.
+- No Git mutations were performed. Phase 11 has not been started.

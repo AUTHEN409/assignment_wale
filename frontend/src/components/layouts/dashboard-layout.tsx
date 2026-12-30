@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Bell,
   Briefcase,
   LayoutDashboard,
   LogOut,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "@/components/providers/auth-provider";
+import { NotificationBell } from "@/components/shared/notification-bell";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
@@ -200,7 +200,7 @@ export function DashboardLayout({
             <div>
               <h1 className="text-base font-bold tracking-tight sm:text-lg">{pageTitle}</h1>
               <p className="hidden text-xs text-muted-foreground sm:block">
-                Foundation placeholder workspace — no live data connected
+                Assignment Wale — {portalLabel}
               </p>
             </div>
           </div>
@@ -208,21 +208,7 @@ export function DashboardLayout({
           <div className="flex items-center gap-2">
             <ThemeToggle />
 
-            {/* Notification placeholder */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon" aria-label="Notifications placeholder">
-                  <Bell className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuLabel>Notifications (Placeholder)</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <div className="px-2.5 py-4 text-center text-xs text-muted-foreground">
-                  Real-time notifications will be enabled in a future phase.
-                </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <NotificationBell />
 
             {/* User menu */}
             <DropdownMenu>

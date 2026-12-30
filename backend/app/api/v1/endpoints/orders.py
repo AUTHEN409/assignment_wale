@@ -52,6 +52,7 @@ from app.services.orders import (
     TERMINAL_ORDER_STATUSES,
     ensure_utc,
     load_order_with_relations,
+    send_order_transition_email_after_commit,
     serialize_order_for_client,
     serialize_order_for_vendor,
     serialize_order_summary_for_client,
@@ -164,6 +165,9 @@ def client_confirm_completion(
         reason=payload.reason or "Client confirmed order completion.",
     )
     db.commit()
+    send_order_transition_email_after_commit(
+        db, order=order, new_status=OrderStatus.COMPLETED.value
+    )
     loaded = _require_client_order(db, order.id, ctx.user.id)
     return serialize_order_for_client(db, loaded)
 
@@ -578,6 +582,9 @@ def vendor_submit_order(
         reason=payload.reason or "Vendor submitted work for client review.",
     )
     db.commit()
+    send_order_transition_email_after_commit(
+        db, order=order, new_status=OrderStatus.SUBMITTED.value
+    )
     loaded = _require_vendor_order(db, order.id, vendor.id)
     return serialize_order_for_vendor(db, loaded)
 

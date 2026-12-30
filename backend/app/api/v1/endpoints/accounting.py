@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import AuthContext, require_roles, verify_csrf_token
+from app.core.rate_limit import rate_limiter
 from app.db.session import get_db
 from app.models.accounting import (
     AccountType,
@@ -38,6 +39,7 @@ from app.models.accounting import (
     VendorPayoutAccount,
 )
 from app.models.manual_payment import ManualPayment, ManualPaymentStatus
+from app.models.notification import NotificationType
 from app.models.order import Order
 from app.models.profile import VendorProfile
 from app.schemas.accounting import (
@@ -74,6 +76,7 @@ from app.services.accounting import (
     record_financial_audit,
     writer_payable_code,
 )
+from app.services.notifications import create_notification, send_notification_email_safe
 
 router = APIRouter(tags=["accounting"])
 
@@ -108,6 +111,14 @@ def _lock_vendor_profile(db: Session, vendor_profile_id: uuid.UUID) -> VendorPro
             detail="Vendor profile not found.",
         )
     return vp
+
+
+def _lock_payment_for_refund(db: Session, payment_id: uuid.UUID) -> ManualPayment | None:
+    """Lock the ManualPayment row (SELECT ... FOR UPDATE on PostgreSQL) to serialize refunds."""
+    stmt = select(ManualPayment).where(ManualPayment.id == payment_id)
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update()
+    return db.scalar(stmt)
 
 
 def _lock_refund(db: Session, refund_id: uuid.UUID) -> ManualRefund:
@@ -222,6 +233,7 @@ def upsert_vendor_payout_account(
     ctx: VendorAuth,
     db: DbSession,
 ) -> VendorPayoutAccountResponse:
+    rate_limiter.check(f"payout_acct:{ctx.user.id}", limit=10, window_seconds=300)
     vp = _require_vendor_profile(db, ctx.user.id)
 
     upi_id = (payload.upi_id or "").strip() or None
@@ -287,6 +299,7 @@ def request_client_refund(
     ctx: ClientAuth,
     db: DbSession,
 ) -> ManualRefundResponse:
+    rate_limiter.check(f"refund_req:{ctx.user.id}", limit=10, window_seconds=300)
     if payload.order_id != order_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -300,7 +313,7 @@ def request_client_refund(
             detail="Order not found.",
         )
 
-    payment = db.get(ManualPayment, payload.payment_id)
+    payment = _lock_payment_for_refund(db, payload.payment_id)
     if (
         payment is None
         or payment.order_id != order.id
@@ -588,6 +601,42 @@ def list_admin_ledger(
     return result
 
 
+class _AdminWriterBalanceItem(BaseModel):
+    vendor_profile_id: uuid.UUID
+    display_name: str
+    currency: str = "INR"
+    available_payable_balance: Decimal
+    outstanding_recoverable_balance: Decimal
+
+
+@router.get("/admin/finance/writer-balances", response_model=list[_AdminWriterBalanceItem])
+def list_admin_writer_balances(
+    _ctx: AdminAuth,
+    db: DbSession,
+    search: str | None = Query(default=None, max_length=120),
+) -> list[_AdminWriterBalanceItem]:
+    """Admin-only writer balance selector (no private payout account details exposed)."""
+    stmt = select(VendorProfile).order_by(VendorProfile.display_name.asc())
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(VendorProfile.display_name.ilike(pattern))
+    profiles = list(db.scalars(stmt.limit(100)))
+    items: list[_AdminWriterBalanceItem] = []
+    for vp in profiles:
+        summary = get_writer_earnings_summary(db, vp.id)
+        items.append(
+            _AdminWriterBalanceItem(
+                vendor_profile_id=vp.id,
+                display_name=vp.display_name,
+                currency="INR",
+                available_payable_balance=summary["available_payout_balance"],
+                outstanding_recoverable_balance=summary["outstanding_recoverable_balance"],
+            )
+        )
+    db.commit()
+    return items
+
+
 @router.get("/admin/finance/payouts", response_model=list[VendorPayoutResponse])
 def list_admin_payouts(
     _ctx: AdminAuth,
@@ -613,6 +662,7 @@ def record_admin_payout(
     ctx: AdminAuth,
     db: DbSession,
 ) -> VendorPayoutResponse:
+    rate_limiter.check(f"admin_payout:{ctx.user.id}", limit=20, window_seconds=60)
     tx_ref = payload.transaction_reference.strip()
     dup = db.scalar(
         select(VendorPayout.id).where(VendorPayout.transaction_reference == tx_ref)
@@ -685,7 +735,23 @@ def record_admin_payout(
         payout_id=payout.id,
         detail=f"Recorded manual payout of {req_amt} {payout.currency} (ref {tx_ref}).",
     )
+    create_notification(
+        db,
+        user_id=vp.user_id,
+        notification_type=NotificationType.PAYOUT_RECORDED,
+        title="Payout recorded",
+        body=f"A manual payout of {req_amt} {payout.currency} has been recorded.",
+        link_url="/vendor/earnings",
+        dedupe_key=f"payout:{payout.id}:recorded",
+    )
     db.commit()
+    send_notification_email_safe(
+        db,
+        user_id=vp.user_id,
+        subject="Assignment Wale payout recorded",
+        body=f"A manual payout of {req_amt} {payout.currency} has been recorded in your account.",
+        link_url="/vendor/earnings",
+    )
     db.refresh(payout)
     return _serialize_payout(payout, vp.display_name)
 
@@ -738,6 +804,17 @@ def verify_admin_refund_destination(
             f"(type={refund.destination_type})."
         ),
     )
+    order_owner = db.scalar(select(Order.client_user_id).where(Order.id == refund.order_id))
+    if order_owner is not None:
+        create_notification(
+            db,
+            user_id=order_owner,
+            notification_type=NotificationType.REFUND_DESTINATION_VERIFIED,
+            title="Refund destination verified",
+            body="Your refund destination has been verified by an administrator.",
+            link_url=f"/client/orders/{refund.order_id}",
+            dedupe_key=f"refund:{refund.id}:dest_verified",
+        )
     db.commit()
     db.refresh(refund)
     return _serialize_refund(refund)
@@ -779,6 +856,17 @@ def approve_admin_refund(
         refund_id=refund.id,
         detail=refund.review_reason,
     )
+    order_owner = db.scalar(select(Order.client_user_id).where(Order.id == refund.order_id))
+    if order_owner is not None:
+        create_notification(
+            db,
+            user_id=order_owner,
+            notification_type=NotificationType.REFUND_APPROVED,
+            title="Refund approved",
+            body=f"Your refund request of {refund.amount} {refund.currency} was approved.",
+            link_url=f"/client/orders/{refund.order_id}",
+            dedupe_key=f"refund:{refund.id}:approved",
+        )
     db.commit()
     db.refresh(refund)
     return _serialize_refund(refund)
@@ -815,6 +903,17 @@ def reject_admin_refund(
         refund_id=refund.id,
         detail=refund.review_reason,
     )
+    order_owner = db.scalar(select(Order.client_user_id).where(Order.id == refund.order_id))
+    if order_owner is not None:
+        create_notification(
+            db,
+            user_id=order_owner,
+            notification_type=NotificationType.REFUND_REJECTED,
+            title="Refund rejected",
+            body="Your refund request was rejected. Review the details on your order page.",
+            link_url=f"/client/orders/{refund.order_id}",
+            dedupe_key=f"refund:{refund.id}:rejected",
+        )
     db.commit()
     db.refresh(refund)
     return _serialize_refund(refund)
@@ -888,7 +987,23 @@ def mark_admin_refund_paid(
         refund_id=refund.id,
         detail=f"Marked manual refund of {refund.amount} {refund.currency} paid (ref {tx_ref}).",
     )
+    create_notification(
+        db,
+        user_id=order.client_user_id,
+        notification_type=NotificationType.REFUND_PAID,
+        title="Refund paid",
+        body=f"Your manual refund of {refund.amount} {refund.currency} has been marked paid.",
+        link_url=f"/client/orders/{order.id}",
+        dedupe_key=f"refund:{refund.id}:paid",
+    )
     db.commit()
+    send_notification_email_safe(
+        db,
+        user_id=order.client_user_id,
+        subject=f"Refund paid for order {order.order_number}",
+        body=f"Your manual refund of {refund.amount} {refund.currency} has been processed.",
+        link_url=f"/client/orders/{order.id}",
+    )
     db.refresh(refund)
     return _serialize_refund(refund)
 

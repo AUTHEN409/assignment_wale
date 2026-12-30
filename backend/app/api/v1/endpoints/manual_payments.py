@@ -28,7 +28,9 @@ from app.models.manual_payment import (
     ManualPaymentStatus,
     PaymentStatusHistory,
 )
+from app.models.notification import NotificationType
 from app.models.order import Order, OrderStatus
+from app.models.profile import VendorProfile
 from app.schemas.manual_payment import (
     AdminApprovePaymentRequest,
     AdminPaymentSettingsResponse,
@@ -47,6 +49,11 @@ from app.services.manual_payments import (
     lock_payment,
     transition_manual_payment,
     validate_payment_settings_completeness,
+)
+from app.services.notifications import (
+    create_notification,
+    notify_admins,
+    send_notification_email_safe,
 )
 from app.services.storage import (
     get_storage_backend,
@@ -300,6 +307,14 @@ async def submit_manual_payment(
         )
         order.payment_status = ManualPaymentStatus.SUBMITTED.value
         order.updated_at = now
+        notify_admins(
+            db,
+            notification_type=NotificationType.PAYMENT_SUBMITTED,
+            title=f"Payment submitted for {order.order_number}",
+            body="A client submitted manual payment details for verification.",
+            link_url="/admin/payments",
+            dedupe_prefix=f"payment:{payment.id}:submitted",
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -626,7 +641,36 @@ def admin_approve_payment(
     )
     # Phase 9: Atomically post balanced double-entry journal (DR Cash / CR Client Funds Held).
     post_payment_verified_entry(db, payment=payment, order=order, admin_user_id=ctx.user.id)
+    create_notification(
+        db,
+        user_id=order.client_user_id,
+        notification_type=NotificationType.PAYMENT_APPROVED,
+        title=f"Payment approved for {order.order_number}",
+        body="Your manual payment has been verified and approved.",
+        link_url=f"/client/orders/{order.id}",
+        dedupe_key=f"payment:{payment.id}:approved",
+    )
+    vendor_uid = db.scalar(
+        select(VendorProfile.user_id).where(VendorProfile.id == order.vendor_profile_id)
+    )
+    if vendor_uid is not None:
+        create_notification(
+            db,
+            user_id=vendor_uid,
+            notification_type=NotificationType.PAYMENT_APPROVED,
+            title=f"Order {order.order_number} funded",
+            body="Client payment is verified. You can proceed with work.",
+            link_url=f"/vendor/orders/{order.id}",
+            dedupe_key=f"payment:{payment.id}:approved:vendor",
+        )
     db.commit()
+    send_notification_email_safe(
+        db,
+        user_id=order.client_user_id,
+        subject=f"Payment approved for order {order.order_number}",
+        body="Your manual payment has been verified by an administrator.",
+        link_url=f"/client/orders/{order.id}",
+    )
     loaded = _load_payment(db, payment.id)
     assert loaded is not None
     return _serialize_payment(db, loaded)
@@ -659,7 +703,23 @@ def admin_reject_payment(
         actor_role="ADMIN",
         reason=payload.reason.strip(),
     )
+    create_notification(
+        db,
+        user_id=order.client_user_id,
+        notification_type=NotificationType.PAYMENT_REJECTED,
+        title=f"Payment rejected for {order.order_number}",
+        body="Your submitted payment could not be verified. Please review and resubmit.",
+        link_url="/client/payments",
+        dedupe_key=f"payment:{payment.id}:rejected",
+    )
     db.commit()
+    send_notification_email_safe(
+        db,
+        user_id=order.client_user_id,
+        subject=f"Payment update for order {order.order_number}",
+        body="Your submitted payment was rejected. Please review the reason and resubmit.",
+        link_url="/client/payments",
+    )
     loaded = _load_payment(db, payment.id)
     assert loaded is not None
     return _serialize_payment(db, loaded)

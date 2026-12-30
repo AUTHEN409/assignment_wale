@@ -42,6 +42,7 @@ from app.models.manual_payment import (
     ManualPaymentStatus,
     PaymentStatusHistory,
 )
+from app.models.notification import Notification, NotificationType
 from app.models.order import (
     DisputeStatus,
     LogisticsStatus,
@@ -116,6 +117,8 @@ __all__ = [
     "ManualRefund",
     "MediaFile",
     "MediaPurpose",
+    "Notification",
+    "NotificationType",
     "OAuthAccount",
     "Order",
     "OrderCancellationRequest",
