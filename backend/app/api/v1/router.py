@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    accounting,
     admin_orders,
     admin_pricing,
     admin_verifications,
@@ -39,3 +40,4 @@ api_v1_router.include_router(orders.router)
 api_v1_router.include_router(admin_orders.router)
 api_v1_router.include_router(chat.router)
 api_v1_router.include_router(manual_payments.router)
+api_v1_router.include_router(accounting.router)

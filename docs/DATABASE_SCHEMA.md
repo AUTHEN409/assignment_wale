@@ -130,3 +130,39 @@ Revises `0007_phase7_file_version_uq`. Fully reversible via `downgrade()`.
 - Added to `quotation_requests`: `service_address`, `service_area_id` (nullable FK → `service_areas.id`, indexed), `service_city`, `service_state`, `service_pin_code`, `service_landmark`, `service_latitude`, `service_longitude`.
 - Added to `orders`: `service_area_id` (nullable FK → `service_areas.id`, indexed).
 - All columns are nullable for backward compatibility with historical records. Fully reversible via `downgrade()`.
+
+
+---
+
+## Phase 9 — Accounting, Vendor Payouts & Manual Refunds (`0011_phase9_accounting_payouts`)
+
+Reversible Alembic migration revising `0010_phase8_quotation_service_location`:
+
+- **`ledger_accounts`**: Chart-of-accounts rows (`ASSET`, `LIABILITY`, `REVENUE`, `EXPENSE`), unique `code`, optional `vendor_profile_id` FK (`RESTRICT`).
+- **`journal_entries`**: Immutable double-entry journal headers with unique `idempotency_key`, optional links to `order_id`, `payment_id`, `payout_id`, `refund_id`, and `reverses_entry_id`.
+- **`ledger_lines`**: Immutable `DEBIT`/`CREDIT` lines referencing `journal_entries` and `ledger_accounts` (`Numeric(12, 2)`, `CHECK (amount > 0)`).
+- **`vendor_payout_accounts`**: Private per-vendor UPI/bank payout destination (`UNIQUE vendor_profile_id`).
+- **`vendor_payouts`**: Manual admin-recorded payouts (`Numeric(12, 2)`, `CHECK (amount > 0)`, unique `transaction_reference`).
+- **`manual_refunds`**: Full/partial manual client refund requests and payouts (`Numeric(12, 2)`, `CHECK (amount > 0)`, unique `transaction_reference`).
+- **`financial_audit_events`**: Immutable audit trail for administrative financial actions.
+
+
+---
+
+## Phase 9 Remediation (`0012_phase9_recovery_refund_dest`)
+
+Reversible Alembic migration revising `0011_phase9_accounting_payouts` (batch-altering `manual_refunds` without modifying `0001`–`0011`):
+
+- Added columns to `manual_refunds`:
+  - `destination_type` (`String(32)`, nullable)
+  - `destination_upi_id` (`String(120)`, nullable)
+  - `destination_account_holder` (`String(160)`, nullable)
+  - `destination_bank_name` (`String(120)`, nullable)
+  - `destination_account_number` (`String(64)`, nullable)
+  - `destination_ifsc_code` (`String(20)`, nullable)
+  - `destination_ownership_confirmed` (`Boolean`, default `false`, NOT NULL)
+  - `destination_verified` (`Boolean`, default `false`, NOT NULL)
+  - `destination_verified_by_user_id` (`Uuid`, FK `users.id` `ON DELETE SET NULL`, nullable)
+  - `destination_verified_at` (`DateTime(timezone=True)`, nullable)
+  - `destination_verification_note` (`Text`, nullable)
+- Reuses existing `ledger_accounts` table for per-vendor asset account `WRITER_RECEIVABLE:{vendor_profile_id}`.

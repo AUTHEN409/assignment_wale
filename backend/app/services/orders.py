@@ -55,6 +55,7 @@ from app.schemas.order import (
     OrderVendorSummaryResponse,
     VendorOrderResponse,
 )
+from app.services.accounting import post_order_completed_entry
 from app.services.capacity import (
     evaluate_writer_capacity,
     lock_vendor_for_capacity,
@@ -366,6 +367,8 @@ def transition_order_status(
     elif new_status == OrderStatus.COMPLETED.value:
         order.completed_at = now
         order.progress_percentage = 100
+        # Phase 9: Recognize platform commission & writer payable atomically on completion.
+        post_order_completed_entry(db, order=order, actor_user_id=actor_user_id)
     elif new_status == OrderStatus.CANCELLED.value:
         order.cancelled_at = now
 

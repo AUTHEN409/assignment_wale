@@ -870,3 +870,85 @@ Previously, the quotation-to-order workflow did not collect, validate, persist, 
 
 ### 5. Recommendation
 **Phase 8 approved for commit.** Production deployment remains blocked pending the live infrastructure checks above. No `git add`, `git commit`, or `git push` was executed.
+
+
+---
+
+## Phase 9 — Accounting, Vendor Payouts & Manual Refunds
+
+### Summary
+Implemented immutable double-entry accounting, configurable 10% commission snapshot recognition, manual writer payouts, full/partial manual client refunds, strict RBAC/CSRF protection, and dedicated Admin & Vendor dashboards — reusing the existing Phase 5/6/8 manual payment and order lifecycle with **no Razorpay, Stripe, online gateways, or automated bank transfers**.
+
+### Migration
+- **`backend/alembic/versions/0011_phase9_accounting_payouts.py`** (single head `0011_phase9_accounting_payouts`, revising `0010_phase8_quotation_service_location`):
+  - `ledger_accounts`, `journal_entries`, `ledger_lines`
+  - `vendor_payout_accounts`, `vendor_payouts`
+  - `manual_refunds`, `financial_audit_events`
+  - All monetary columns use `Numeric(12, 2)` / `Decimal` with `CHECK (amount > 0)` constraints and unique `idempotency_key` / `transaction_reference` indexes.
+
+### Key Files Created / Modified
+- **Backend (new):**
+  - `backend/app/models/accounting.py`
+  - `backend/alembic/versions/0011_phase9_accounting_payouts.py`
+  - `backend/app/services/accounting.py`
+  - `backend/app/schemas/accounting.py`
+  - `backend/app/api/v1/endpoints/accounting.py`
+  - `backend/tests/test_phase9_accounting_and_payouts.py`
+- **Backend (modified):**
+  - `backend/app/models/__init__.py`
+  - `backend/app/api/v1/router.py`
+  - `backend/app/api/v1/endpoints/manual_payments.py` (atomic `post_payment_verified_entry` hook)
+  - `backend/app/services/orders.py` (atomic `post_order_completed_entry` hook on `COMPLETED`)
+- **Frontend (new):**
+  - `frontend/src/lib/api/accounting.ts`
+  - `frontend/src/lib/api/accounting.test.ts`
+  - `frontend/src/app/admin/finance/page.tsx`
+  - `frontend/src/app/vendor/earnings/page.tsx`
+- **Frontend (modified):**
+  - `frontend/src/components/profiles/profile-shell.tsx` (added `Finance` and `Earnings` nav links)
+- **Documentation:**
+  - `docs/ACCOUNTING_ARCHITECTURE.md` (new)
+  - `docs/API_DOCUMENTATION.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Alembic:** `alembic heads` → `0011_phase9_accounting_payouts (head)` (single linear head)
+- **Backend Compile:** `python -m compileall -q app tests` → exit 0
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`55 passed, 1 warning in 81.79s`** (warning: `StarletteDeprecationWarning` for `httpx` with `starlette.testclient`)
+- **Frontend Typecheck:** `npm run typecheck` (`tsc --noEmit`) → exit 0
+- **Frontend Lint:** `npm run lint` (`next lint`) → `No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` (`vitest run`) → **`9 passed (9)` test files / `21 passed (21)` tests**
+- **Frontend Build:** `npm run build` (`next build`) → **`37/37` static pages generated**, exit 0
+
+### Remaining Risks & Manual Verification
+- Automated backend tests run against in-memory SQLite where PostgreSQL `SELECT ... FOR UPDATE` is a no-op; live PostgreSQL migration execution (`alembic upgrade head` / `downgrade`) and concurrent payout/refund row-locking must be verified in staging before production deployment.
+- No Git commit or push was performed. Phase 10 has not been started.
+
+
+---
+
+## Phase 9 Remediation — Writer Receivable Recovery & Client Refund Destination Verification
+
+### Summary
+Remediated both confirmed Phase 9 financial gaps without modifying migrations `0001`–`0011`, rewriting the accounting system, committing/pushing to Git, or starting Phase 10:
+1. **Explicit Writer Refund Recovery (`WRITER_RECEIVABLE:{vendor_profile_id}`):**
+   - `post_refund_paid_entry()` now offsets `WRITER_PAYABLE` **only up to its available positive balance** (`payable_offset = min(writer_rev, payable_bal)`), ensuring `WRITER_PAYABLE` never goes negative, and books any already-paid excess as `DR WRITER_RECEIVABLE:{vendor_id}` (`ASSET`).
+   - `post_order_completed_entry()` calls `recover_writer_receivable()`, posting a separate balanced, immutable `WRITER_RECEIVABLE_RECOVERY` journal entry (`DR WRITER_PAYABLE / CR WRITER_RECEIVABLE`) with unique `idempotency_key=f"receivable_recovery:{order_id}"`.
+   - Exposed `outstanding_recoverable_balance`, `recovered_from_future_earnings`, and `recovery_history` on `GET /api/v1/vendor/earnings` and `/vendor/earnings`, and `writer_receivable_balance`, `writer_receivables`, and `recovery_history` on `GET /api/v1/admin/finance/summary` and `/admin/finance`.
+2. **Client Refund Destination Verification (`0012_phase9_recovery_refund_dest`):**
+   - Added 11 reversible columns to `manual_refunds` via `backend/alembic/versions/0012_phase9_recovery_refund_dest.py`.
+   - Client refund requests require `destination_ownership_confirmed=true` and matching destination details (`ORIGINAL_SOURCE`, `UPI`, or `BANK_TRANSFER`).
+   - Added `POST /api/v1/admin/finance/refunds/{refund_id}/verify-destination` (`ADMIN` + CSRF).
+   - Enforced sequential gates (`409` on violation): `verify-destination` → `approve` → `mark-paid` (unique UTR required).
+   - Masked sensitive values (`destination_upi_masked`, `destination_account_number_masked`, `destination_ifsc_masked`) in API responses and UI; raw destination values are never logged in audit events.
+
+### Exact Verification Results
+- **Alembic:** `alembic heads` → `0012_phase9_recovery_refund_dest (head)` (single linear head). Note: full from-scratch `alembic upgrade head` on SQLite is blocked by an earlier immutable migration using `ALTER` constraint syntax (requires PostgreSQL in staging; `0012` itself uses `batch_alter_table`).
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`58 passed, 1 warning in 99.12s`** (`5` tests in `test_phase9_accounting_and_payouts.py`, `53` regression tests across Phases 1–8)
+- **Frontend Typecheck:** `npm run typecheck` (`tsc --noEmit`) → exit `0`
+- **Frontend Lint:** `npm run lint` (`next lint`) → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` (`vitest run`) → **`9 passed (9)` files / `21 passed (21)` tests**
+- **Frontend Build:** `npm run build` (`next build`) → **`37/37` static pages generated**, exit `0`
+- **Git Status:** No `git add`, `git commit`, or `git push` performed. Phase 10 not started.

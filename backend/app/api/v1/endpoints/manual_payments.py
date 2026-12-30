@@ -38,6 +38,7 @@ from app.schemas.manual_payment import (
     ManualPaymentResponse,
     PublicPaymentInstructionsResponse,
 )
+from app.services.accounting import post_payment_verified_entry
 from app.services.manual_payments import (
     get_configured_payment_methods,
     get_or_create_payment_settings,
@@ -623,6 +624,8 @@ def admin_approve_payment(
         actor_role="ADMIN",
         reason=payload.notes or "Admin verified receipt of funds and approved payment.",
     )
+    # Phase 9: Atomically post balanced double-entry journal (DR Cash / CR Client Funds Held).
+    post_payment_verified_entry(db, payment=payment, order=order, admin_user_id=ctx.user.id)
     db.commit()
     loaded = _load_payment(db, payment.id)
     assert loaded is not None

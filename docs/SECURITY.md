@@ -111,3 +111,24 @@
 - Coordinate pairs must be supplied together and stay within valid lat/lng bounds.
 - Disabling a service area between quotation creation and acceptance blocks order creation cleanly without mutating quotation state.
 - Public marketplace endpoints never expose client service addresses or coordinates.
+
+
+---
+
+## Phase 9 — Financial & Accounting Security Controls
+
+- **No Automatic Money Movement**: No Razorpay, Stripe, online gateways, or automated bank transfers. Payments, writer payouts, and refunds are strictly manually verified and recorded by `ADMIN`.
+- **Double-Entry Immutability**: Posted `journal_entries` and `ledger_lines` are append-only. All calculations use `Decimal` / `Numeric(12, 2)`. Every entry verifies `SUM(DEBIT) == SUM(CREDIT)` and idempotency via unique `idempotency_key`.
+- **Snapshot Integrity**: Order completion recognizes commission and writer payable strictly from the immutable order snapshot (`platform_commission_amount`, `writer_expected_earnings`), unaffected by later policy edits.
+- **Authorization & Privacy**:
+  - `/admin/finance/*` requires `ADMIN`.
+  - `/vendor/earnings` and `/vendor/payout-account` require `VENDOR` and are strictly scoped to the authenticated writer.
+  - `/client/orders/{order_id}/refunds` requires `CLIENT` and returns `404` on cross-user access.
+  - All state-changing financial endpoints enforce double-submit CSRF tokens.
+- **Concurrency & Duplicate Protection**: Unique UTR / `transaction_reference` constraints on `vendor_payouts` and `manual_refunds`, `CHECK (amount > 0)` constraints, and PostgreSQL `SELECT ... FOR UPDATE` row locking on writer profiles, ledger accounts, and refunds.
+
+
+### Phase 9 Remediation Security Controls
+- **No Hidden Negative Balances**: `WRITER_PAYABLE` is floored at `0.00` during refund reversals; any already-paid excess is explicitly booked to `WRITER_RECEIVABLE:{vendor_id}` (`ASSET`) and transparently surfaced on both `/vendor/earnings` and `/admin/finance`.
+- **Masked Refund Destinations**: Raw UPI IDs, bank account numbers, and IFSC codes are never returned in API responses or written to audit logs. Only masked values (`cl***@okaxis`, `********9012`, `HDFC*******`) are exposed to the owning client (`404` for other clients, `403` for writers) and authorized admins.
+- **Sequential Refund Gates**: `verify-destination` → `approve` → `mark-paid` (with unique UTR). Skipping any gate returns `409 Conflict`.

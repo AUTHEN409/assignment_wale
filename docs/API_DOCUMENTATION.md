@@ -169,3 +169,34 @@ All mutations require `X-CSRF-Token` and HttpOnly session cookies. Unauthorized 
 - `POST /api/v1/client/quotations` requires `service_address`, `service_city`, `service_state`, `service_pin_code` (optional `service_landmark`, paired `service_latitude`/`service_longitude`). Rejects out-of-area or invalid locations with `422`.
 - `QuotationRequestResponse` exposes the saved location snapshot strictly to the owning client, selected vendor, and admins.
 - `POST /api/v1/client/quotations/{request_id}/quotes/{quote_id}/accept` revalidates the stored location against active service areas before mutating quote/order state.
+
+
+---
+
+## Phase 9 — Accounting, Vendor Payouts & Manual Refunds
+
+### Vendor (`VENDOR` only)
+- `GET /api/v1/vendor/earnings` — Returns writer earnings summary (`total_earnings`, `pending_earnings`, `available_payout_balance`, `paid_earnings`), own private `payout_account`, and own `payouts` history.
+- `PUT /api/v1/vendor/payout-account` *(CSRF required)* — Creates or updates the authenticated vendor's private UPI / bank transfer payout destination.
+
+### Client (`CLIENT` only, own orders)
+- `POST /api/v1/client/orders/{order_id}/refunds` *(CSRF required)* — Requests a full or partial manual refund against a verified (`SUCCEEDED`) payment. Rejects amounts exceeding the remaining refundable balance (`422`).
+- `GET /api/v1/client/orders/{order_id}/refunds` — Lists refund requests for the authenticated client's own order (`404` on cross-user access).
+
+### Admin (`ADMIN` only)
+- `GET /api/v1/admin/finance/summary` — Returns verified revenue, platform commission revenue, client funds held, writer payable balance, total payouts, total refunds paid, pending refund requests, and global `ledger_balanced` reconciliation flag (`SUM(DEBIT) == SUM(CREDIT)`).
+- `GET /api/v1/admin/finance/ledger` — Lists paginated immutable `JournalEntry` records with debit/credit `LedgerLine` items.
+- `GET /api/v1/admin/finance/payouts` — Lists all recorded manual writer payouts.
+- `POST /api/v1/admin/finance/payouts` *(CSRF required)* — Locks the writer's profile and payable ledger account, validates `amount <= available_payout_balance`, enforces unique UTR / `transaction_reference`, records the `PAID` payout, posts balanced double-entry journal, and writes a `FinancialAuditEvent`.
+- `GET /api/v1/admin/finance/refunds` — Lists all client manual refund requests.
+- `POST /api/v1/admin/finance/refunds/{refund_id}/approve` *(CSRF required)* — Moves a `REQUESTED` refund to `APPROVED` with a mandatory review reason.
+- `POST /api/v1/admin/finance/refunds/{refund_id}/reject` *(CSRF required)* — Moves a `REQUESTED`/`APPROVED` refund to `REJECTED` with a mandatory review reason.
+- `POST /api/v1/admin/finance/refunds/{refund_id}/mark-paid` *(CSRF required)* — Marks an `APPROVED` refund as `PAID` with a unique UTR / `transaction_reference`, posts the reversing double-entry journal, and writes a `FinancialAuditEvent`.
+- `GET /api/v1/admin/finance/audit-events` — Returns recent immutable financial audit events.
+
+
+### Phase 9 Remediation Endpoints & Response Fields
+- `POST /api/v1/admin/finance/refunds/{refund_id}/verify-destination` *(ADMIN + CSRF)* — Verifies client refund destination ownership before approval/payout.
+- `POST /api/v1/client/orders/{order_id}/refunds` now requires `destination_ownership_confirmed: true` and `destination_type` (`ORIGINAL_SOURCE` | `UPI` | `BANK_TRANSFER`) plus matching destination fields. Responses return masked fields only (`destination_upi_masked`, `destination_account_number_masked`, `destination_ifsc_masked`).
+- `GET /api/v1/vendor/earnings` now includes `outstanding_recoverable_balance`, `recovered_from_future_earnings`, and `recovery_history`.
+- `GET /api/v1/admin/finance/summary` now includes `writer_receivable_balance`, `writer_receivables`, and `recovery_history`.
