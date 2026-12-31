@@ -1694,3 +1694,130 @@ Completed a read-only architectural migration audit evaluating Vercel Hobby + Su
 - `docs/VERCEL_SUPABASE_MIGRATION_BLUEPRINT.md` (new)
 - `PROJECT_REVIEW.md` (cumulative update)
 - Stopped after migration audit awaiting review.
+
+---
+
+## Supabase PostgreSQL / Supavisor Connection Compatibility
+
+### Summary
+Implemented serverless Supabase PostgreSQL connection compatibility while preserving all existing Phase 1–15 functionality, auth, RBAC, models, migrations, and local SQLite test behavior. **No migrations were run, no live Supabase connection was attempted, no frontend files were changed, and no Git operations were performed.**
+
+### Exact Files Changed
+- `backend/app/core/config.py` (added `normalize_database_url()`, `alembic_database_url`, `db_pool_mode`, `db_disable_prepared_statements`, and field validators on both URL fields)
+- `backend/app/db/session.py` (added `NullPool` mode omitting QueuePool kwargs, `prepare_threshold=None` for `psycopg` 3 when `db_disable_prepared_statements=true`, and defensive URL normalization)
+- `backend/alembic/env.py` (prefers normalized `ALEMBIC_DATABASE_URL` over runtime `DATABASE_URL`; preserves `pool.NullPool`)
+- `backend/tests/test_supabase_db_compat.py` (new — 5 unit tests covering scheme normalization, SSL query preservation, `QueuePool` mode, `NullPool` mode, `prepare_threshold=None`, and Alembic URL selection)
+- `docs/VERCEL_SUPABASE_MIGRATION_BLUEPRINT.md` (updated Section 5A with implemented behavior)
+- `PROJECT_REVIEW.md` (cumulative update)
+
+### Exact Verification Results
+- `python -m compileall -q app tests`: exit `0`
+- `ruff check .`: **`All checks passed!`**
+- `pytest -q`: **`96 passed, 13 skipped, 1 warning in 72.79s (0:01:12)`**
+  - Passed: **5/5** in `test_supabase_db_compat.py` + all existing unit/API tests.
+  - Skipped: `6` PostgreSQL, `5` Redis, `2` S3/ClamAV (awaiting live credentials).
+  - Warning: `StarletteDeprecationWarning` (`httpx` with `starlette.testclient`).
+
+### Remaining Manual Steps
+- Configure the Supabase URLs in Vercel (runtime port `6543`) and local/CI migration env (`ALEMBIC_DATABASE_URL` port `5432`), then run `alembic upgrade head` and `pytest tests/test_phase11_postgres_integration.py -v` with `TEST_POSTGRES_URL`.
+
+---
+
+## Google OAuth Configuration Inspection (Read-Only)
+- **Backend API endpoints (`backend/app/api/v1/endpoints/auth.py`):**
+  - Start flow: `GET /api/v1/auth/oauth/google/start` (sets signed HttpOnly `acadly_oauth_state` cookie).
+  - Exchange callback: `POST /api/v1/auth/oauth/google/callback` (called by frontend with `{ code, state }`).
+  - Role onboarding: `POST /api/v1/auth/oauth/onboarding` (CSRF required).
+- **Frontend redirect target (registered in Google Cloud Console):** `/auth/callback` (`frontend/src/app/auth/callback/page.tsx`).
+- **Required env vars:** `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` (plus `FRONTEND_URL` for general links).
+- **Local callback URL:** `http://localhost:3000/auth/callback`
+- **Production callback URL format:** `https://<your-production-frontend-domain>/auth/callback` (must match `GOOGLE_REDIRECT_URI` and Google Cloud Console Authorized Redirect URIs identically).
+
+### Google OAuth Local Configuration Verification
+- **Env loading (no secrets printed/inspected):** `GOOGLE_CLIENT_ID_SET=True`, `GOOGLE_CLIENT_SECRET_SET=True`, `GOOGLE_REDIRECT_URI_MATCHES_LOCAL=True` (`http://localhost:3000/auth/callback`), `GOOGLE_OAUTH_CONFIGURED=True`.
+- **Start endpoint smoke test (`TestClient`):** `GET /api/v1/auth/oauth/google/start` → HTTP `200`, `authorization_url` present, `acadly_oauth_state` HttpOnly cookie set.
+- **OAuth pytest results:** `pytest tests/test_auth_and_rbac.py -k oauth -v` → **`3 passed, 17 deselected, 1 warning in 1.97s`** (`test_google_oauth_state_validation_and_onboarding`, `test_audit_events_for_logout_session_revocation_and_oauth_failures`, `test_rate_limits_on_verify_email_and_oauth_callback`).
+- **Remaining manual steps:** Perform one live browser sign-in against Google Cloud Console using `http://localhost:3000/auth/callback` (with backend + frontend running and DB migrated); add the HTTPS production callback URL before launch.
+
+---
+
+## Alembic `alembic_version.version_num` Column Length Fix
+- **Root cause:** Alembic defaults `alembic_version.version_num` to `VARCHAR(32)`, which fails on PostgreSQL when revision IDs exceed 32 characters (e.g., `0010_phase8_quotation_service_location` — 38 chars).
+- **Changes implemented (no existing revision IDs changed, no migrations run, `backend/.env` untouched):**
+  - `backend/alembic/env.py`: Added `ensure_alembic_version_table()` creating `alembic_version.version_num` as `VARCHAR(128)` on fresh PostgreSQL/SQLite databases, and non-destructively widening existing shorter PostgreSQL `alembic_version.version_num` columns via `ALTER TABLE "alembic_version" ALTER COLUMN version_num TYPE VARCHAR(128)`. Passed `version_table="alembic_version"` to `context.configure(...)`.
+  - `backend/tests/test_supabase_db_compat.py`: Added `test_alembic_version_table_supports_long_revision_ids` verifying all revision IDs fit within `VARCHAR(128)` (with at least one > 32 chars), SQLite creates `VARCHAR(128)` and stores the longest ID, and PostgreSQL emits the non-destructive widening `ALTER TABLE`.
+- **Verification:** `ruff check alembic\env.py tests\test_supabase_db_compat.py` → `All checks passed!`; `pytest tests\test_supabase_db_compat.py -v` → **`6 passed, 1 warning in 0.19s`**.
+- **Remaining steps:** Run `alembic upgrade head` against the target Supabase PostgreSQL database (`ALEMBIC_DATABASE_URL`, port `5432`) when ready.
+
+---
+
+## Post-Migration Supabase PostgreSQL Integrity Audit (Read-Only)
+- **Live PostgreSQL Schema Verification (no credentials exposed, no data altered):**
+  - Dialect: **`postgresql`**
+  - `alembic_version`: **`['0016_phase14_reviews_and_ratings']`** (`version_num VARCHAR(128)`)
+  - Application tables: **`56` expected / `56` live** (`MISSING_TABLES=[]`, `EXTRA_TABLES=[]`)
+  - Columns: **`MISSING_COLUMNS={}`**, **`EXTRA_COLUMNS={}`**
+  - Constraints & indexes: **`121` foreign keys**, **`198` indexes**, **`32` unique constraints**, **`17` check constraints**
+  - Invalid PostgreSQL constraints (`convalidated = false`): **`[]` (zero)**
+- **Separate SQLite Backend Test Suite:**
+  - `pytest -q` → **`97 passed, 13 skipped, 1 warning in 73.96s (0:01:13)`**
+    - Skipped: `6` PostgreSQL (`TEST_POSTGRES_URL` not set), `5` Redis, `2` S3/ClamAV.
+    - Warning: `StarletteDeprecationWarning` (`httpx` with `starlette.testclient`).
+- **Verdict:** **PASS** — live Supabase PostgreSQL schema matches SQLAlchemy `Base.metadata` exactly with zero missing tables, zero missing columns, zero invalid constraints, and exact head revision `0016_phase14_reviews_and_ratings`.
+
+---
+
+## Vercel + Supabase Deployment Readiness Audit (Strict ₹0 Budget, Read-Only)
+- **Verdict:** **Ready for personal/non-commercial staging/demo on Vercel Hobby + Supabase Free after adding `vercel.json`/`api/index.py` and same-origin rewrites. NOT compliant or safe for real commercial launch on ₹0.**
+- **1. Next.js 15 Frontend:** Ready (`frontend/`, `npm run build` produces `45/45` static pages, shared First Load JS `103 kB`; `vercel.json` not yet present).
+- **2. FastAPI Backend:** Ready for Python serverless runtime once `api/index.py` + `vercel.json` wrapper are added (currently absent; `uvicorn[standard]` unused on Vercel).
+- **3. Build & Output:** Frontend: Root Directory `frontend`, Install `npm ci`, Build `npm run build`, Output `.next`. Backend: Python `3.12` ASGI entrypoint wrapping `app.main:app`.
+- **4. Env Vars (names only):**
+  - Frontend: `NEXT_PUBLIC_API_BASE_URL` (prefer `/api/v1` via same-origin rewrites).
+  - Backend: `APP_ENV`, `APP_DEBUG=false`, `DATABASE_URL` (Supavisor port `6543`, `?sslmode=require`), `DB_POOL_MODE=null`, `DB_DISABLE_PREPARED_STATEMENTS=true`, `JWT_SECRET_KEY`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `RATE_LIMIT_BACKEND=memory` *(demo only)*, `STORAGE_BACKEND`, `MALWARE_SCAN_ENABLED`.
+  - Migrations (local/CI only): `ALEMBIC_DATABASE_URL` (port `5432`, already migrated to `0016_phase14_reviews_and_ratings`).
+- **5. OAuth Redirect:** Register `https://<staging-domain>/auth/callback` in Google Cloud Console and match `GOOGLE_REDIRECT_URI` identically.
+- **6. Commercial-Use & Free-Tier Blockers:**
+  - **Vercel Hobby strictly prohibits commercial use** (personal/non-commercial demo only; real commercial launch violates ToS).
+  - **Supabase Free** has zero automated backups/PITR and auto-pauses after `7` days of inactivity.
+  - **Vercel `4.5 MB` request body limit** blocks `5–20 MB` uploads without direct signed URLs.
+  - **ClamAV (`clamd` TCP `3310`) cannot run on Vercel/Supabase** — fail-closed uploads return `503` without an external scanner host.
+  - **No free Redis** — process-local memory rate limiter is single-instance only (PostgreSQL-backed limiter adapter needed for distributed ₹0 limiting).
+- **Manual Steps:** Add `api/index.py`, `vercel.json`, and same-origin `/api/v1/*` rewrites (when approved), configure env vars in Vercel Dashboard, register staging Google OAuth redirect URI, and verify live login + DB connectivity on staging.
+
+---
+
+## Vercel + Supabase Personal Staging Configuration (Implemented)
+- **Scope:** Personal / non-commercial staging ONLY (`₹0` budget, Vercel Hobby + Supabase Free). Zero application business logic modified, zero migrations run, zero secrets committed, zero Git operations performed.
+- **Exact Files Created:**
+  - `api/index.py` (FastAPI ASGI entrypoint adding `backend/` to `sys.path` and exporting `app`)
+  - `vercel.json` (monorepo Next.js build from `frontend/`, routes `/api/v1/:path*` → `/api/index.py` on the same domain, preserves `/auth/callback` on Next.js, sets `maxDuration: 60`, `memory: 1024`)
+  - `requirements.txt` (root pointer `-r backend/requirements.txt` for Vercel Python builder)
+  - `.python-version` (`3.12` for Vercel Python 3.12 runtime)
+  - `backend/tests/test_vercel_entrypoint.py` (verifies `api/index.py`, `vercel.json`, `.python-version`, `requirements.txt`, and live `/api/v1/health/live` routing)
+- **Required Vercel Environment Variables (names only — configure in Vercel Dashboard):**
+  - Frontend: `NEXT_PUBLIC_API_BASE_URL=/api/v1`
+  - Backend: `APP_ENV=staging`, `APP_DEBUG=false`, `DATABASE_URL` (Supabase Transaction Pooler port `6543` with `?sslmode=require`), `DB_POOL_MODE=null`, `DB_DISABLE_PREPARED_STATEMENTS=true`, `JWT_SECRET_KEY` (`>= 32` chars), `FRONTEND_URL=https://<your-vercel-domain>`, `CORS_ALLOWED_ORIGINS=https://<your-vercel-domain>`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI=https://<your-vercel-domain>/auth/callback`, `RATE_LIMIT_BACKEND=memory` *(demo only)*, `STORAGE_BACKEND=local` *(note: ephemeral)*, `MALWARE_SCAN_ENABLED=false` *(staging demo only; NEVER false in production)*
+- **What Cannot Work on Vercel Hobby:**
+  - Commercial/revenue-generating launch (prohibited by Vercel Hobby ToS).
+  - Persistent `clamd` malware scanning daemon (TCP `3310`).
+  - Uploads larger than Vercel's `4.5 MB` serverless body limit without direct-to-storage signed URLs.
+  - Durable local filesystem uploads (`LocalStorageBackend` is ephemeral on serverless).
+  - Automated DB backups/PITR and always-on availability (Supabase Free pauses after 7 days idle).
+  - Multi-instance Redis distributed rate limiting / durable background jobs.
+
+---
+
+## Vercel Services Architecture Migration (Implemented)
+- **Architecture:** Migrated `vercel.json` from the single-function `api/index.py` layout to the **current official Vercel Services schema** (`services` + `rewrites`, NOT legacy `experimentalServices`).
+  - `frontend`: `root: "frontend/"`, `framework: "nextjs"`
+  - `backend`: `root: "backend/"`, `framework: "fastapi"`, `entrypoint: "app.main:app"`
+  - Rewrites: `/api/v1/:path*` → `{ "service": "backend" }`; `/(.*)` → `{ "service": "frontend" }` (preserves same-origin cookies, double-submit CSRF, and `/auth/callback` on Next.js).
+- **Exact Files Created / Modified:**
+  - `vercel.json` (migrated to `services` + `rewrites`)
+  - `backend/.python-version` (new — pins Python `3.12` inside the `backend/` service)
+  - `backend/tests/test_vercel_entrypoint.py` (updated to validate the new `services` schema, `backend/.python-version`, `backend/requirements.txt`, and `app.main:app` `/api/v1/health/live`)
+  - `PROJECT_REVIEW.md` (cumulative update)
+- **Dependencies:** Verified `python-dotenv 1.2.5` is already installed transitively via `pydantic-settings 2.16.4`. No `.env` modified, no migrations run, no secrets exposed, no Git operations performed.
+- **Verification:** `ruff check tests\test_vercel_entrypoint.py` → `All checks passed!`; `pytest tests\test_vercel_entrypoint.py tests\test_supabase_db_compat.py -v` → **`7 passed, 1 warning in 0.24s`**.
+- **Legacy note:** `api/index.py` and root `requirements.txt` remain unused on disk and can be removed manually whenever you clean up the repo (not deleted automatically to preserve existing code).

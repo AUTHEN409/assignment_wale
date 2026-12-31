@@ -82,12 +82,13 @@
 
 ## 5. Technical Strategies
 
-### A. Database & Serverless Connection Pooling
+### A. Database & Serverless Connection Pooling *(Compatibility Implemented)*
 - **Models & Migrations:** All 16 Alembic migrations (`0001`→`0016_phase14_reviews_and_ratings`) already compile cleanly to PostgreSQL 16 DDL (`1,523` lines, zero SQLite-only artifacts).
-- **Supavisor Transaction Mode (port `6543`):**
-  - Use `poolclass=NullPool` in SQLAlchemy on serverless functions (prevents stale pooled connections across frozen Lambdas).
-  - Pass `connect_args={"prepare_threshold": None}` for `psycopg` 3 so prepared statements do not collide across pooled transactions.
-  - Run `alembic upgrade head` strictly against the **direct/session connection** (port `5432`, NOT transaction pooler `6543`).
+- **Implemented in `config.py`, `session.py`, and `alembic/env.py`:**
+  - `normalize_database_url()` automatically converts `postgres://` and `postgresql://` → `postgresql+psycopg://` while preserving all query parameters (`sslmode=require`, etc.) and never logging credentials.
+  - `DB_POOL_MODE=null` selects `sqlalchemy.pool.NullPool` and omits all QueuePool-only args (`pool_size`, `max_overflow`, `pool_timeout`, `pool_recycle`); `DB_POOL_MODE=queue` (default) preserves existing behavior.
+  - `DB_DISABLE_PREPARED_STATEMENTS=true` passes `connect_args={"prepare_threshold": None}` to `psycopg` v3 for Supavisor transaction pooling (port `6543`).
+  - `ALEMBIC_DATABASE_URL` allows running `alembic upgrade head` against the **Direct or Session Pooler URL** (port `5432`) without touching runtime port `6543` (`env.py` prefers `ALEMBIC_DATABASE_URL` when set and keeps `NullPool`).
 - **Financial Ledger Integrity:** All `SELECT ... FOR UPDATE`, `UNIQUE(idempotency_key)`, `CHECK (amount > 0)`, and double-entry balancing work identically inside single-request PostgreSQL transactions on Supavisor transaction mode.
 
 ### B. Authentication Strategy (Recommendation: Keep Existing Auth!)

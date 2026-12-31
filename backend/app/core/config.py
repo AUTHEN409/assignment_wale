@@ -8,6 +8,25 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 AppEnvironment = Literal["development", "staging", "production", "test"]
 EmailProvider = Literal["console", "smtp"]
+DbPoolMode = Literal["queue", "null"]
+
+
+def normalize_database_url(value: str | None) -> str | None:
+    """Normalize postgres:// and postgresql:// URIs to psycopg 3 (postgresql+psycopg://).
+
+    Preserves all query parameters (e.g. sslmode=require). Never logs URLs or credentials.
+    """
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if lower.startswith("postgres://"):
+        return f"postgresql+psycopg://{cleaned[len('postgres://'):]}"
+    if lower.startswith("postgresql://"):
+        return f"postgresql+psycopg://{cleaned[len('postgresql://'):]}"
+    return cleaned
 
 
 class Settings(BaseSettings):
@@ -41,9 +60,21 @@ class Settings(BaseSettings):
     # Database (single PostgreSQL database)
     database_url: str | None = Field(
         default=None,
-        description="PostgreSQL SQLAlchemy connection URL",
+        description="PostgreSQL SQLAlchemy connection URL (runtime; supports Supavisor 6543)",
+    )
+    alembic_database_url: str | None = Field(
+        default=None,
+        description="Optional direct/session PostgreSQL URL for Alembic DDL migrations (port 5432)",
     )
     db_echo: bool = Field(default=False, description="Log SQL statements")
+    db_pool_mode: DbPoolMode = Field(
+        default="queue",
+        description="SQLAlchemy pool mode: 'queue' (long-running) or 'null' (serverless)",
+    )
+    db_disable_prepared_statements: bool = Field(
+        default=False,
+        description="Pass prepare_threshold=None to psycopg 3 for Supavisor transaction pooling",
+    )
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=10, ge=0, le=50)
     db_pool_timeout_seconds: int = Field(default=30, ge=5, le=120)
@@ -177,6 +208,11 @@ class Settings(BaseSettings):
     aws_kms_key_id: str | None = Field(default=None)
     aws_secrets_manager_secret_name: str | None = Field(default=None)
     cloudwatch_log_group: str = Field(default="/acadly/backend/dev")
+
+    @field_validator("database_url", "alembic_database_url")
+    @classmethod
+    def validate_database_urls(cls, value: str | None) -> str | None:
+        return normalize_database_url(value)
 
     @field_validator("log_level")
     @classmethod
