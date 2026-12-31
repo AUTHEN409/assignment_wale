@@ -30,11 +30,18 @@ resource "aws_iam_role_policy" "ecs_secrets_read" {
   role = aws_iam_role.ecs_task_execution.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["secretsmanager:GetSecretValue"]
-      Resource = [var.secrets_manager_arn]
-    }]
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = [var.secrets_manager_arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = [aws_kms_key.data.arn]
+      }
+    ]
   })
 }
 
@@ -87,6 +94,7 @@ resource "aws_ecs_task_definition" "backend" {
       portMappings = [{ containerPort = 8000, protocol = "tcp" }]
       environment = [
         { name = "APP_ENV", value = var.environment },
+        { name = "AWS_REGION", value = var.aws_region },
         { name = "STORAGE_BACKEND", value = "s3" },
         { name = "AWS_S3_BUCKET", value = aws_s3_bucket.uploads.id },
         { name = "AWS_KMS_KEY_ID", value = aws_kms_key.data.arn },
@@ -95,6 +103,16 @@ resource "aws_ecs_task_definition" "backend" {
         { name = "MALWARE_SCAN_ENABLED", value = "true" },
         { name = "FILE_ALLOW_UNSCANNED_DOWNLOADS", value = "false" }
       ]
+      healthCheck = {
+        command = [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)\" || exit 1"
+        ]
+        interval    = 30
+        timeout     = 5
+        retries     = 3
+        startPeriod = 20
+      }
       logConfiguration = {
         logDriver = "awslogs"
         options = {

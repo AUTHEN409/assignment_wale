@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     db_echo: bool = Field(default=False, description="Log SQL statements")
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=10, ge=0, le=50)
+    db_pool_timeout_seconds: int = Field(default=30, ge=5, le=120)
+    db_pool_recycle_seconds: int = Field(
+        default=1800,
+        ge=60,
+        le=7200,
+        description="Recycle pooled connections to prevent stale RDS/NAT sockets",
+    )
 
     # JWT & Session Security
     # In production, JWT_SECRET_KEY MUST be provided via environment / Secrets Manager.

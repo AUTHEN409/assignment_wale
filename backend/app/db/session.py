@@ -1,11 +1,12 @@
-"""Lazy PostgreSQL engine and session factory preparation.
+"""Lazy PostgreSQL engine and session factory configuration.
 
 Connection is created only when DATABASE_URL is configured and a session is requested.
-No marketplace schema is created in Phase 1.
+Configures pool_pre_ping, pool_recycle, pool_timeout, and explicit rollback on error.
 """
 
 from collections.abc import Generator
 from functools import lru_cache
+from typing import Any
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,14 +23,18 @@ def get_engine() -> Engine:
             "DATABASE_URL is not configured. Set it in backend/.env before opening a DB session."
         )
 
-    return create_engine(
-        settings.database_url,
-        echo=settings.db_echo,
-        pool_pre_ping=True,
-        pool_size=settings.db_pool_size,
-        max_overflow=settings.db_max_overflow,
-        future=True,
-    )
+    engine_kwargs: dict[str, Any] = {
+        "echo": settings.db_echo,
+        "pool_pre_ping": True,
+        "future": True,
+    }
+    if not settings.database_url.startswith("sqlite"):
+        engine_kwargs["pool_size"] = settings.db_pool_size
+        engine_kwargs["max_overflow"] = settings.db_max_overflow
+        engine_kwargs["pool_timeout"] = settings.db_pool_timeout_seconds
+        engine_kwargs["pool_recycle"] = settings.db_pool_recycle_seconds
+
+    return create_engine(settings.database_url, **engine_kwargs)
 
 
 def get_session_factory() -> sessionmaker[Session]:
@@ -47,5 +52,8 @@ def get_db() -> Generator[Session, None, None]:
     session = get_session_factory()()
     try:
         yield session
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()

@@ -7,6 +7,7 @@ with an AWS S3 backend in production without changing profile services or DB sch
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import uuid
 from pathlib import Path
@@ -16,6 +17,8 @@ from fastapi import HTTPException, UploadFile, status
 
 from app.core.config import Settings
 from app.models.profile import MediaPurpose
+
+logger = logging.getLogger("app.storage")
 
 ALLOWED_PHOTO_TYPES: dict[str, set[str]] = {
     "image/jpeg": {".jpg", ".jpeg"},
@@ -190,18 +193,30 @@ class S3StorageBackend:
             return self._client
         try:
             import boto3
+            from botocore.config import Config
         except ImportError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="boto3 is required for S3 storage backend.",
             ) from exc
-        self._client = boto3.client("s3", region_name=self.region)
+        boto_cfg = Config(
+            connect_timeout=5,
+            read_timeout=15,
+            retries={"max_attempts": 2, "mode": "standard"},
+        )
+        self._client = boto3.client("s3", region_name=self.region, config=boto_cfg)
         return self._client
 
     @staticmethod
     def _validate_key(key: str) -> str:
         cleaned = key.lstrip("/")
-        if not cleaned or ".." in cleaned.split("/") or "\\" in cleaned:
+        if (
+            not cleaned
+            or ".." in cleaned.split("/")
+            or "\\" in cleaned
+            or "\x00" in cleaned
+            or any(ord(ch) < 32 for ch in cleaned)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid storage key.",
@@ -220,12 +235,23 @@ class S3StorageBackend:
             kwargs["SSEKMSKeyId"] = self.kms_key_id
         else:
             kwargs["ServerSideEncryption"] = "AES256"
-        self._get_client().put_object(**kwargs)
+        try:
+            self._get_client().put_object(**kwargs)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.error("s3_put_object_failed", extra={"event": "s3_put_failed"})
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Failed to save object to S3 storage.",
+            ) from exc
 
     def read(self, key: str) -> bytes:
         safe_key = self._validate_key(key)
         try:
             resp = self._get_client().get_object(Bucket=self.bucket, Key=safe_key)
+        except HTTPException:
+            raise
         except Exception as exc:
             err_code = getattr(exc, "response", {}).get("Error", {}).get("Code")
             if err_code in {"NoSuchKey", "404"}:
@@ -233,6 +259,7 @@ class S3StorageBackend:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Stored file not found.",
                 ) from exc
+            logger.error("s3_get_object_failed", extra={"event": "s3_get_failed"})
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Failed to read object from S3 storage.",
@@ -242,7 +269,16 @@ class S3StorageBackend:
 
     def delete(self, key: str) -> None:
         safe_key = self._validate_key(key)
-        self._get_client().delete_object(Bucket=self.bucket, Key=safe_key)
+        try:
+            self._get_client().delete_object(Bucket=self.bucket, Key=safe_key)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.error("s3_delete_object_failed", extra={"event": "s3_delete_failed"})
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Failed to delete object from S3 storage.",
+            ) from exc
 
     def generate_presigned_download_url(
         self,
@@ -252,15 +288,30 @@ class S3StorageBackend:
         expires_in: int | None = None,
     ) -> str:
         safe_key = self._validate_key(key)
+        ttl = expires_in if expires_in is not None else self.presigned_expire_seconds
+        if ttl < 30 or ttl > 3600:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Presigned URL expiration must be between 30 and 3600 seconds.",
+            )
         params: dict[str, str] = {"Bucket": self.bucket, "Key": safe_key}
         if filename:
             safe_name = sanitize_filename(filename)
             params["ResponseContentDisposition"] = f'attachment; filename="{safe_name}"'
-        url = self._get_client().generate_presigned_url(
-            "get_object",
-            Params=params,
-            ExpiresIn=expires_in or self.presigned_expire_seconds,
-        )
+        try:
+            url = self._get_client().generate_presigned_url(
+                "get_object",
+                Params=params,
+                ExpiresIn=ttl,
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.error("s3_presign_failed", extra={"event": "s3_presign_failed"})
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Failed to generate download URL.",
+            ) from exc
         return str(url)
 
 

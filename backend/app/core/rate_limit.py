@@ -25,6 +25,8 @@ class RateLimiterBackend(Protocol):
 
     def reset(self) -> None: ...
 
+    def close(self) -> None: ...
+
 
 class SlidingWindowRateLimiter:
     """Thread-safe in-memory sliding-window rate limiter (single process)."""
@@ -53,6 +55,9 @@ class SlidingWindowRateLimiter:
         with self._lock:
             self._buckets.clear()
 
+    def close(self) -> None:
+        """No-op for in-memory rate limiter."""
+
 
 class RedisSlidingWindowRateLimiter:
     """Distributed sliding-window rate limiter backed by Redis sorted sets."""
@@ -63,29 +68,62 @@ class RedisSlidingWindowRateLimiter:
         redis_url: str | None = None,
         key_prefix: str = "acadly:rl",
         fail_closed: bool = True,
+        socket_timeout_seconds: float = 2.0,
         fallback: SlidingWindowRateLimiter | None = None,
         client: object | None = None,
     ) -> None:
         self.redis_url = redis_url
         self.key_prefix = key_prefix.strip(":") or "acadly:rl"
         self.fail_closed = fail_closed
+        self.socket_timeout_seconds = socket_timeout_seconds
         self._fallback = fallback or SlidingWindowRateLimiter()
         self._client = client
+        self._client_lock = threading.Lock()
 
     def _get_client(self):  # type: ignore[no-untyped-def]
         if self._client is not None:
             return self._client
-        if not self.redis_url:
-            raise RuntimeError("REDIS_URL must be configured when RATE_LIMIT_BACKEND=redis.")
-        import redis
+        with self._client_lock:
+            if self._client is not None:
+                return self._client
+            if not self.redis_url:
+                raise RuntimeError(
+                    "REDIS_URL must be configured when RATE_LIMIT_BACKEND=redis."
+                )
+            import redis
 
-        self._client = redis.Redis.from_url(
-            self.redis_url,
-            socket_timeout=2.0,
-            socket_connect_timeout=2.0,
-            decode_responses=True,
-        )
-        return self._client
+            self._client = redis.Redis.from_url(
+                self.redis_url,
+                socket_timeout=self.socket_timeout_seconds,
+                socket_connect_timeout=self.socket_timeout_seconds,
+                retry_on_timeout=False,
+                socket_keepalive=True,
+                health_check_interval=30,
+                decode_responses=True,
+            )
+            return self._client
+
+    def ping(self) -> bool:
+        """Return True if Redis responds to PING within bounded timeout."""
+        try:
+            return bool(self._get_client().ping())
+        except Exception:  # noqa: BLE001
+            logger.error("redis_ping_failed", extra={"event": "redis_ping_failed"})
+            return False
+
+    def close(self) -> None:
+        """Safely release underlying Redis connection pool resources."""
+        with self._client_lock:
+            client = self._client
+            self._client = None
+        if client is None:
+            return
+        closer = getattr(client, "close", None)
+        if callable(closer):
+            try:
+                closer()
+            except Exception:  # noqa: BLE001
+                logger.debug("redis_close_failed", extra={"event": "redis_rl_close"})
 
     def check(self, key: str, *, limit: int, window_seconds: int) -> None:
         now_ms = int(time.time() * 1000)
@@ -153,6 +191,9 @@ class _RateLimiterProxy:
 
     def reset(self) -> None:
         self._active.reset()
+
+    def close(self) -> None:
+        self._active.close()
 
 
 def configure_rate_limiter_from_settings(settings: object) -> RateLimiterBackend:

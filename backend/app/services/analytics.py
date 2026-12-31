@@ -302,11 +302,17 @@ def get_admin_finance_analytics(
         )
         or 0
     )
-    writer_accts = list(
-        db.scalars(select(LedgerAccount).where(LedgerAccount.code.like("WRITER_PAYABLE:%")))
-    )
+    # Single aggregate query across all WRITER_PAYABLE:* liability accounts (eliminates 2*N N+1).
+    payable_rows = db.execute(
+        select(LedgerLine.direction, func.coalesce(func.sum(LedgerLine.amount), 0))
+        .join(LedgerAccount, LedgerAccount.id == LedgerLine.account_id)
+        .where(LedgerAccount.code.like("WRITER_PAYABLE:%"))
+        .group_by(LedgerLine.direction)
+    ).all()
+    payable_by_dir = {row[0]: q2(row[1] or 0) for row in payable_rows}
     vendor_net_payable = q2(
-        sum((get_account_balance(db, a) for a in writer_accts), Decimal("0.00"))
+        payable_by_dir.get(LedgerDirection.CREDIT.value, Decimal("0.00"))
+        - payable_by_dir.get(LedgerDirection.DEBIT.value, Decimal("0.00"))
     )
     payouts_completed = q2(
         db.scalar(

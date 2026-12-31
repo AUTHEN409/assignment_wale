@@ -11,7 +11,7 @@ from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.rate_limit import configure_rate_limiter_from_settings
+from app.core.rate_limit import configure_rate_limiter_from_settings, rate_limiter
 from app.core.security import RequestContextAndSecurityHeadersMiddleware
 
 logger = logging.getLogger("app.startup")
@@ -32,15 +32,33 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         settings.database_configured,
     )
     yield
+    rate_limiter.close()
     logger.info(
         "service_stopping",
         extra={"event": "service_stopping"},
     )
 
 
+def _validate_production_settings(settings: Settings) -> None:
+    """Fail fast on unsafe production configuration before serving requests."""
+    if not settings.is_production:
+        return
+    if settings.app_debug:
+        raise ValueError("APP_DEBUG must be false in production.")
+    if settings.file_allow_unscanned_downloads:
+        raise ValueError("FILE_ALLOW_UNSCANNED_DOWNLOADS must be false in production.")
+    if not settings.jwt_secret_key or len(settings.jwt_secret_key.strip()) < 32:
+        raise ValueError("JWT_SECRET_KEY (>= 32 chars) must be set in production.")
+    if not settings.database_configured:
+        raise ValueError("DATABASE_URL must be configured in production.")
+    # Triggers wildcard CORS check in Settings.cors_origins_list
+    _ = settings.cors_origins_list
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure a FastAPI application instance."""
     resolved_settings = settings or get_settings()
+    _validate_production_settings(resolved_settings)
     configure_logging(resolved_settings.log_level)
     configure_rate_limiter_from_settings(resolved_settings)
 

@@ -1,6 +1,7 @@
 """Security middleware and HTTP security header helpers."""
 
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -9,8 +10,11 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.core.logging import request_id_ctx
+from app.core.metrics import metrics_collector
 
 logger = logging.getLogger("app.http")
+
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 class RequestContextAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -26,7 +30,10 @@ class RequestContextAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         incoming_id = request.headers.get("X-Request-ID")
-        request_id = incoming_id[:64] if incoming_id else str(uuid.uuid4())
+        if incoming_id and _SAFE_REQUEST_ID_RE.match(incoming_id.strip()):
+            request_id = incoming_id.strip()
+        else:
+            request_id = str(uuid.uuid4())
         token = request_id_ctx.set(request_id)
         start = time.perf_counter()
 
@@ -39,11 +46,28 @@ class RequestContextAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
             response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+            response.headers["Cross-Origin-Resource-Policy"] = "same-site"
+            if request.url.path.startswith("/api/"):
+                response.headers["Content-Security-Policy"] = (
+                    "default-src 'none'; frame-ancestors 'none'"
+                )
 
             if self.is_production:
                 response.headers["Strict-Transport-Security"] = (
                     "max-age=63072000; includeSubDomains; preload"
                 )
+
+            try:
+                route_obj = request.scope.get("route")
+                route_tpl = getattr(route_obj, "path", None) or "unmatched"
+                metrics_collector.record_http_request(
+                    route_template=str(route_tpl),
+                    status_code=response.status_code,
+                    duration_ms=duration_ms,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("metrics_record_failed", extra={"event": "metrics_record_failed"})
 
             logger.info(
                 "http_request",

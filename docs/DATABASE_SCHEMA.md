@@ -224,3 +224,14 @@ Reversible Alembic migration revising `0015_phase13_writing_language`:
   - `comment` (`Text`, nullable), `vendor_reply` (`Text`, nullable), `vendor_replied_at` (`DateTime(tz)`).
   - Moderation fields: `is_hidden` (`Boolean`, default `false`), `moderation_reason` (`Text`, nullable), `moderated_by_user_id` (FK → `users.id`, `SET NULL`), `moderated_at` (`DateTime(tz)`).
   - Indexes: `ix_order_reviews_order_id` (unique), `ix_order_reviews_client_user_id`, `ix_order_reviews_vendor_profile_id`, `ix_order_reviews_created_at`, `ix_order_reviews_vendor_hidden_created` (`(vendor_profile_id, is_hidden, created_at)`).
+
+
+---
+
+## Phase 15 — Task 1: Database Production Validation
+
+- **Alembic chain verified (offline PostgreSQL DDL):** Single linear head `0016_phase14_reviews_and_ratings` (`0001`→`0016`). `alembic upgrade head --sql` compiled `1,523` lines of transactional PostgreSQL DDL (`68` `CREATE TABLE` / `CREATE UNIQUE INDEX` / `ALTER TABLE ... ADD CONSTRAINT` ops) with zero SQLite-only artifacts. `alembic downgrade 0016_phase14_reviews_and_ratings:base --sql` compiled `336` lines cleanly.
+- **Connection pooling hardening (`backend/app/core/config.py`, `backend/app/db/session.py`):** Added `DB_POOL_TIMEOUT_SECONDS` (default `30`, `5..120`) and `DB_POOL_RECYCLE_SECONDS` (default `1800`, `60..7200`), guarded QueuePool arguments for non-SQLite URLs, and added explicit `session.rollback()` on unhandled request exceptions in `get_db()`.
+- **Expanded live PostgreSQL integration suite (`backend/tests/test_phase11_postgres_integration.py`):** Covers full `upgrade -> downgrade -> upgrade`, `SELECT ... FOR UPDATE` planner path, two-session `NOWAIT` lock contention, `JournalEntry` / `LedgerLine` `UNIQUE` & `CHECK (amount > 0)` + rollback safety, `OrderReview` FK & `CHECK (rating 1..5)`, and unreachable connection `OperationalError`. All 6 remain honestly skipped locally because `TEST_POSTGRES_URL` is not configured.
+- **Performance findings (no schema changes required):** Bulk `GROUP BY` queries already prevent N+1 on writer active-order counts (`capacity.py`) and writer ratings (`reviews.py`). All financial queries use parameterized SQLAlchemy expressions. No raw string-interpolated SQL exists in `backend/app/`.
+- **Manual staging steps required:** Set `TEST_POSTGRES_URL=postgresql+psycopg://...` (isolated staging/test DB) and run `pytest tests/test_phase11_postgres_integration.py -v`, verify TLS (`sslmode=require`) on RDS, configure least-privilege app DB user, and run an RDS PITR backup/restore drill.

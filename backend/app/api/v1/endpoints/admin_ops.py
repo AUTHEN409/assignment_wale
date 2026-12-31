@@ -24,6 +24,7 @@ from app.api.deps import (
     require_roles,
     verify_csrf_token,
 )
+from app.core.metrics import metrics_collector
 from app.db.session import get_db
 from app.models.accounting import ManualRefund, RefundStatus
 from app.models.admin_ops import (
@@ -105,6 +106,11 @@ def record_admin_audit(
 # ---------------------------------------------------------------------------
 # Unified Admin Overview Dashboard
 # ---------------------------------------------------------------------------
+
+
+@router.get("/admin/metrics", summary="Protected operational metrics (ADMIN only)")
+def get_admin_metrics(_ctx: AdminAuth) -> dict:
+    return metrics_collector.snapshot()
 
 
 @router.get("/admin/overview", response_model=AdminOverviewResponse)

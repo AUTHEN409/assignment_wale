@@ -192,3 +192,57 @@
 - **Plain-Text Content Safety:** Comments and vendor replies are rendered strictly as plain React text (never `dangerouslySetInnerHTML`) with a `2000`-char cap.
 - **Reviewer Privacy:** Public review endpoints expose only anonymized labels (first name + last initial, or `"Verified Client"`) — never email, phone, address, or `user_id`.
 - **Non-Destructive Moderation & Audit:** Review hide/restore actions require `ADMIN`, CSRF, and mandatory reason, recording Phase 12 `AdminAuditEvent` entries (`REVIEW_HIDDEN` / `REVIEW_RESTORED`) and excluding hidden reviews from public lists and average calculations.
+
+
+---
+
+## Phase 15 — Task 1: Database Security Validation
+- **Zero Hardcoded DB Credentials:** `DATABASE_URL` loads strictly from environment / AWS Secrets Manager. `GET /api/v1/health` returns only `database_configured` and `database_status="configured_not_checked"`.
+- **Safe Parameterization:** Audit confirmed zero raw string-interpolated SQL in `backend/app/`; all queries use SQLAlchemy 2.x ORM / parameterized constructs.
+- **Transaction Safety:** `get_db()` explicitly calls `session.rollback()` on unhandled exceptions before returning pooled connections.
+- **Production Requirements (Manual Staging Step):** Enforce `sslmode=require` on RDS PostgreSQL connections, run the app with a least-privilege DB role (separate from migration DDL role), keep `DB_ECHO=false`, and validate live `TEST_POSTGRES_URL` before launch.
+
+
+---
+
+## Phase 15 — Task 2: Redis & Background Infrastructure Security Controls
+- **Redis Scope:** Redis is used **strictly** for distributed sliding-window rate limiting (`RedisSlidingWindowRateLimiter`). No sensitive business data (financial balances, RBAC roles, orders, payments) is cached in Redis.
+- **Fail-Closed Default:** `RATE_LIMIT_FAIL_CLOSED=true` (default) returns HTTP `503` across auth, financial, media, and public discovery rate-limited endpoints when Redis is unreachable — preventing unlimited bypass during outages. `RATE_LIMIT_FAIL_CLOSED=false` explicitly falls back to single-process memory.
+- **Bounded Timeouts & Lifecycle:** Client initialization is thread-safe (`threading.Lock`) with `socket_timeout=2.0`, `socket_connect_timeout=2.0`, `retry_on_timeout=False`, `socket_keepalive=True`, and `health_check_interval=30`. `lifespan()` calls `rate_limiter.close()` on shutdown.
+- **Error Hygiene:** Redis failures emit structured events (`redis_rate_limiter_error`, `redis_ping_failed`) without logging `REDIS_URL`, passwords, or raw socket exceptions.
+- **Background Jobs Status:** No durable job broker (Celery/RQ/SQS) or in-memory `BackgroundTasks` queue is currently used; post-commit emails run synchronously with non-blocking error handling. Durable retry queues are deferred until email/job volume justifies a PostgreSQL outbox or SQS worker.
+- **Production Requirements (Manual Staging Step):** Use `rediss://` (TLS + AUTH token) inside private VPC subnets (never publicly exposed), configure AWS ElastiCache security groups strictly to ECS tasks, and run `pytest tests/test_phase15_redis_integration.py -v` with `TEST_REDIS_URL` before launch.
+
+
+---
+
+## Phase 15 — Task 3: AWS S3 & ClamAV Security Controls
+- **Private Bucket & IAM Least Privilege:** S3 buckets must block all public access (`BlockPublicAcls`, `IgnorePublicAcls`, `BlockPublicPolicy`, `RestrictPublicBuckets`), enforce TLS-only bucket policies (`aws:SecureTransport=false` denied), encrypt at rest with KMS CMK (or `AES256`), and grant ECS task roles only `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` scoped to the bucket prefix plus `kms:GenerateDataKey` / `kms:Decrypt` on the CMK. No static AWS keys in code.
+- **Bounded S3 Timeouts & Safe Errors:** `S3StorageBackend` configures `botocore.config.Config(connect_timeout=5, read_timeout=15, retries={"max_attempts": 2, "mode": "standard"})`. All S3 operations (`save`, `read`, `delete`, `generate_presigned_download_url`) catch SDK errors and return safe HTTP `503`/`404` responses without exposing credentials or internal stack traces.
+- **Object Key & Presign Hardening:** `_validate_key()` blocks leading-slash normalization tricks, `..`, backslashes, null bytes (`\x00`), and ASCII control characters. Presigned URL TTL is strictly clamped to `30..3600` seconds with sanitized `Content-Disposition: attachment`.
+- **Scan-Before-Save Verified (5/5 Upload Endpoints):** `chat.py`, `client_profile.py`, `vendor_profile.py`, `media.py`, and `manual_payments.py` all invoke `scan_upload_or_reject()` **after** validation (empty check, size cap, MIME allowlist, extension match, magic bytes) and **before** `storage.save()`.
+- **ClamAV Fail-Closed & Detail Hygiene:** Unreachable, timed-out, malformed, or incomplete scanner responses return generic `"Scanner unreachable or timed out."` (`SCAN_FAILED` → HTTP `503`), never leaking host/IP/port. Infected uploads return HTTP `422`. Production rejects unconfigured scanners with HTTP `503`.
+- **Live Validation Status:** Live AWS S3 and ClamAV tests (`test_phase15_s3_clamav_integration.py`) are honestly skipped locally until `TEST_S3_BUCKET` and `TEST_CLAMAV_HOST` are provisioned in staging.
+
+
+---
+
+## Phase 15 — Task 4: Terraform & AWS Infrastructure Security Controls
+- **Private Isolation Verified (Static IaC):** `aws_db_instance.postgres` (`publicly_accessible = false`), `aws_elasticache_replication_group.redis` (private subnets + `at_rest_encryption_enabled = true` + `transit_encryption_enabled = true`), and new `aws_security_group.clamav` (TCP `3310` restricted solely to `aws_security_group.ecs.id`). Zero SSH (`22`) ingress rules exist.
+- **Public Routing & S3 Governance:** Added `aws_route_table.public` + subnet associations for the IGW, `aws_s3_bucket_ownership_controls` (`BucketOwnerEnforced`), and `aws_s3_bucket_lifecycle_configuration` (abort incomplete multipart uploads after 7 days; expire noncurrent versions after 90 days).
+- **IAM & Secrets Least Privilege:** Added `kms:Decrypt` scoped to `aws_kms_key.data.arn` on `ecs_secrets_read` so ECS execution can decrypt CMK-encrypted Secrets Manager entries. Added `AWS_REGION` and container `healthCheck` to the ECS task definition.
+- **Remote State Requirement:** Documented encrypted S3 remote backend template in `versions.tf` (`encrypt = true`, `use_lockfile = true`). Real `terraform init` / `validate` / `plan` remain externally blocked until `terraform` CLI and AWS credentials are available.
+
+
+---
+
+## Phase 15 — Task 5: Comprehensive Security Audit & Hardening
+- **AST CSRF Audit:** Confirmed 100% of authenticated state-changing endpoints enforce `verify_csrf_token`; only the 9 intentional unauthenticated/pre-session/read-only-POST routes omit it (`register`, `login`, `verify-email`, `resend-verification`, `forgot-password`, `reset-password`, `oauth/google/callback` [signed `state` cookie], `service-areas/validate`, `pricing/estimate`).
+- **Dangerous Pattern Scan:** Zero occurrences of `dangerouslySetInnerHTML`, `innerHTML`, `eval()`, `pickle`, `yaml.load`, `shell=True`, `verify=False`, `localStorage`, `sessionStorage`, or static `AKIA*` AWS keys across `backend/app/` and `frontend/src/`.
+- **Hardening Implemented:**
+  - `X-Request-ID` sanitized against `^[A-Za-z0-9._-]{1,64}$` in `backend/app/core/security.py` (invalid client values replaced with fresh UUIDv4).
+  - Added `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on `/api/*` responses and `Cross-Origin-Opener-Policy: same-origin` / `Cross-Origin-Resource-Policy: same-site` on both backend and `frontend/next.config.ts`.
+  - Added fail-fast `_validate_production_settings()` inside `create_app()` rejecting `APP_DEBUG=true`, `FILE_ALLOW_UNSCANNED_DOWNLOADS=true`, missing/short `JWT_SECRET_KEY`, missing `DATABASE_URL`, or wildcard `*` CORS when `APP_ENV=production`.
+- **Dependency Audit Findings:**
+  - `npm audit`: `5` total (`next` moderate direct, `postcss` high transitive, `vitest` critical dev-only, `tinypool` critical dev-only, `@vitest/mocker` moderate dev-only) — deferred from blind major-version upgrades to avoid breaking Next.js 15 / Vitest 3.
+  - `pip-audit`: not installed locally (key security packages verified current: `argon2-cffi 25.1.0`, `cryptography 51.0.1`, `PyJWT 2.15.1`, `fastapi 0.170.3`, `starlette 1.11.2`).

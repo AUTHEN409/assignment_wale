@@ -1363,3 +1363,334 @@ Implemented Phase 14 as one unified phase:
 - Live PostgreSQL migration (`0001`→`0016`) and concurrent two-session row-locking tests (`TEST_POSTGRES_URL`).
 - Live Redis, AWS S3, ClamAV (`clamd`), `terraform validate`, and RDS PITR backup/restore drill in staging.
 - No Git operations were performed. Phase 15 has not been started.
+
+---
+
+## Phase 15 — Task 1: Database Production Validation
+
+### Summary
+Completed focused database production validation (no Redis/S3/ClamAV/Terraform/frontend/Git changes):
+1. **Alembic chain & offline PostgreSQL DDL compilation:** Confirmed single linear head `0016_phase14_reviews_and_ratings` (`0001`→`0016`). Ran `alembic upgrade head --sql` and `alembic downgrade 0016_phase14_reviews_and_ratings:base --sql` against `PostgresqlImpl`: upgrade generated `1,523` lines (`68` `CREATE TABLE` / `CREATE UNIQUE INDEX` / `ALTER TABLE ... ADD CONSTRAINT` ops) with zero SQLite-only artifacts; downgrade generated `336` lines cleanly.
+2. **Engine, pooling & transaction hardening:** Added `db_pool_timeout_seconds` (default `30`, `5..120`) and `db_pool_recycle_seconds` (default `1800`, `60..7200`) to `Settings`; guarded QueuePool args for non-SQLite URLs; added explicit `session.rollback()` on unhandled exceptions in `get_db()`.
+3. **Expanded PostgreSQL integration suite:** Expanded `backend/tests/test_phase11_postgres_integration.py` from 2 to 6 tests covering full upgrade/downgrade/upgrade, `FOR UPDATE` planner path, two-session `NOWAIT` lock contention, ledger `UNIQUE` & `CHECK (amount > 0)` + rollback safety, `OrderReview` FK & `CHECK (rating 1..5)`, and connection failure `OperationalError`. All 6 honestly skip when `TEST_POSTGRES_URL` is unset.
+4. **Performance & security findings:** Confirmed zero raw string-interpolated SQL in `backend/app/`, zero hardcoded DB credentials, safe `GET /api/v1/health` output, and existing bulk `GROUP BY` N+1 protections in `capacity.py` and `reviews.py`.
+
+### Exact Files Changed
+- `backend/app/core/config.py`
+- `backend/app/db/session.py`
+- `backend/tests/test_phase11_postgres_integration.py`
+- `docs/DATABASE_SCHEMA.md`
+- `docs/SECURITY.md`
+- `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Alembic heads:** `0016_phase14_reviews_and_ratings (head)`
+- **Offline PostgreSQL DDL:** `alembic upgrade head --sql` exit `0` (`1,523` lines); `alembic downgrade 0016_phase14_reviews_and_ratings:base --sql` exit `0` (`336` lines)
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`79 passed, 6 skipped, 1 warning in 63.95s (0:01:03)`**
+  - Skipped: `6` in `test_phase11_postgres_integration.py` (awaiting live `TEST_POSTGRES_URL`).
+  - Warning: `StarletteDeprecationWarning` regarding `httpx` with `starlette.testclient`.
+- **Frontend checks:** Not run (zero frontend files changed).
+
+### Remaining Manual Steps (External Infrastructure Required)
+- Provision isolated PostgreSQL 16 test/staging DB (`psql` / `docker` / RDS are not installed locally).
+- Set `TEST_POSTGRES_URL=postgresql+psycopg://<user>:<password>@<host>:5432/<test_db>` and run `pytest tests/test_phase11_postgres_integration.py -v`.
+- Enforce `sslmode=require`, least-privilege app DB role (separate from migration DDL role), `DB_ECHO=false`, and RDS PITR restore drill before production launch.
+- No Git operations were performed. Stopped awaiting approval for Phase 15 Task 2.
+
+---
+
+## Phase 15 — Task 2: Redis & Background Infrastructure Production Validation
+
+### Summary
+Audited and hardened Redis rate-limiting infrastructure and documented cache & background-job architecture (no AWS/S3/ClamAV/Terraform/frontend/Git changes):
+1. **Redis scope & cache audit:** Verified Redis is used **only** for distributed sliding-window rate limiting (`RedisSlidingWindowRateLimiter`). No caching layer exists (intentionally avoided for strongly consistent financial, RBAC, order, and payment data).
+2. **Background jobs audit:** Confirmed **zero** `BackgroundTasks`, `asyncio.create_task`, Celery, RQ, or APScheduler usage. Post-commit emails run synchronously with non-blocking error handling. Durable retry queues are not yet implemented (future recommendation: PostgreSQL outbox or SQS worker when volume justifies it).
+3. **Redis lifecycle & resilience hardening (`backend/app/core/rate_limit.py`, `backend/app/main.py`):**
+   - Added thread-safe lazy client init (`threading.Lock`) preventing duplicate pools on startup bursts.
+   - Added explicit `retry_on_timeout=False`, `socket_keepalive=True`, `health_check_interval=30`, and configurable `socket_timeout_seconds` (`2.0`s default).
+   - Added `ping()` and `close()` methods; wired `rate_limiter.close()` into FastAPI `lifespan()` shutdown.
+   - Verified `pipeline(transaction=True)` executes `ZREMRANGEBYSCORE`, `ZCARD`, `ZADD`, `EXPIRE` atomically in a single `MULTI`/`EXEC` batch and removes rejected hits with `ZREM`.
+   - Verified fail-closed HTTP `503` default (`RATE_LIMIT_FAIL_CLOSED=true`) and credential-free error logging.
+4. **Separated unit/mocked vs. live Redis tests:**
+   - Added `backend/tests/test_phase15_redis_unit.py` (4 unit/mocked tests covering timeouts, thread-safe single-client init, `close()`, `ping()`, fail-closed/recovery without secret leaks, and fail-open fallback).
+   - Added `backend/tests/test_phase15_redis_integration.py` (5 live Redis tests honestly skipped when `TEST_REDIS_URL` is unset: ping/429, user/IP isolation, TTL expiry, concurrent exact limit enforcement, unreachable `503`).
+
+### Exact Files Changed
+- `backend/app/core/rate_limit.py`
+- `backend/app/main.py`
+- `backend/tests/test_phase15_redis_unit.py`
+- `backend/tests/test_phase15_redis_integration.py`
+- `docs/SECURITY.md`
+- `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`83 passed, 11 skipped, 1 warning in 62.69s (0:01:02)`**
+  - Skipped: `6` in `test_phase11_postgres_integration.py` (awaiting `TEST_POSTGRES_URL`), `5` in `test_phase15_redis_integration.py` (awaiting `TEST_REDIS_URL`).
+  - Warning: `StarletteDeprecationWarning` regarding `httpx` with `starlette.testclient`.
+- **Frontend checks:** Not run (zero frontend files modified).
+
+### Remaining Risks & Manual Steps
+- `redis` package is in `backend/requirements.txt` but not installed in the local `.venv`; ensure staging/production builds install `requirements.txt`.
+- Live Redis validation is **BLOCKED locally** (`redis-server`, `redis-cli`, `docker`, and `TEST_REDIS_URL` unavailable). Run `pytest tests/test_phase15_redis_integration.py -v` with `TEST_REDIS_URL=rediss://...` in staging.
+- Configure AWS ElastiCache with TLS (`rediss://`), AUTH token, and private VPC security group access restricted to ECS tasks.
+- No Git operations were performed. Stopped awaiting approval for Phase 15 Task 3.
+
+---
+
+## Phase 15 — Task 3: AWS S3 & ClamAV Production Validation
+
+### Summary
+Audited and hardened file storage (`S3StorageBackend`), `ClamAVSocketScanner`, and all 5 upload endpoints (no Terraform/deployment/monitoring/frontend/Git changes):
+1. **Scan-before-save verified across 5/5 upload endpoints:** `chat.py`, `client_profile.py`, `vendor_profile.py`, `media.py`, and `manual_payments.py` all run validation (empty check, size cap, MIME allowlist, extension match, magic bytes) and `scan_upload_or_reject()` **before** `storage.save()`.
+2. **S3 hardening (`backend/app/services/storage.py`):**
+   - Configured bounded `botocore.config.Config(connect_timeout=5, read_timeout=15, retries={"max_attempts": 2, "mode": "standard"})`.
+   - Wrapped `save()`, `read()`, `delete()`, and `generate_presigned_download_url()` in safe error handling returning HTTP `503`/`404` without exposing credentials or internal stack traces.
+   - Strengthened `_validate_key()` to block leading slashes, `..`, backslashes, null bytes (`\x00`), and ASCII control chars.
+   - Clamped presigned URL expiration TTL to `30..3600` seconds.
+3. **ClamAV detail hygiene (`backend/app/services/malware_scanner.py`):** Replaced raw `f"Scanner unreachable: {exc}"` with generic `"Scanner unreachable or timed out."` to avoid leaking host/IP/port details. Preserved strict fail-closed HTTP `422` (`INFECTED`) and `503` (`SCAN_FAILED` / unconfigured in production).
+4. **Separated mocked vs. live integration tests:**
+   - Added `backend/tests/test_phase15_s3_clamav_unit.py` (3 mocked unit tests covering key safety, S3 error modes, TTL bounds, ClamAV timeout/fragmented-incomplete fail-closed, production unconfigured `503`, and infected `422`).
+   - Added `backend/tests/test_phase15_s3_clamav_integration.py` (2 live tests honestly skipped locally until `TEST_S3_BUCKET` and `TEST_CLAMAV_HOST` are set).
+
+### Exact Files Changed
+- `backend/app/services/storage.py`
+- `backend/app/services/malware_scanner.py`
+- `backend/tests/test_phase15_s3_clamav_unit.py`
+- `backend/tests/test_phase15_s3_clamav_integration.py`
+- `docs/SECURITY.md`
+- `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → initially 1 E501 in `test_phase15_s3_clamav_integration.py:47`; fixed and confirmed `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`86 passed, 13 skipped, 1 warning in 63.51s (0:01:03)`**
+  - Skipped: `6` PostgreSQL (`TEST_POSTGRES_URL`), `5` Redis (`TEST_REDIS_URL`), `2` S3/ClamAV (`TEST_S3_BUCKET` / `TEST_CLAMAV_HOST`).
+  - Warning: `StarletteDeprecationWarning` regarding `httpx` with `starlette.testclient`.
+- **Frontend checks:** Not run (zero frontend files modified).
+
+### Remaining Manual Validation Steps
+- Provision an isolated private S3 bucket (public access blocked, TLS-only policy, KMS encryption) + ECS task IAM role (`s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `kms:GenerateDataKey`, `kms:Decrypt`) and run `pytest tests/test_phase15_s3_clamav_integration.py -v` with `TEST_S3_BUCKET` and `TEST_AWS_REGION`.
+- Provision `clamd` inside private VPC and run `pytest tests/test_phase15_s3_clamav_integration.py -v` with `TEST_CLAMAV_HOST` (tests clean fixture + harmless EICAR test string).
+- No Git operations were performed. Stopped awaiting approval for Phase 15 Task 4.
+
+---
+
+## Phase 15 — Task 4: Terraform & AWS Infrastructure Validation
+
+### Summary
+Audited and hardened all Terraform files under `infrastructure/terraform/` (no app code changes, no AWS provisioning, no Git operations):
+1. **Networking (`networking.tf`):** Added `aws_route_table.public` + `aws_route_table_association.public` for the IGW, and added `aws_security_group.clamav` restricting TCP `3310` strictly to `aws_security_group.ecs.id` with HTTPS-only `freshclam` egress.
+2. **S3 governance (`s3_kms.tf`):** Added `aws_s3_bucket_ownership_controls` (`BucketOwnerEnforced`) and `aws_s3_bucket_lifecycle_configuration` (7-day multipart cleanup, 90-day noncurrent version expiration) alongside existing public access block, versioning, KMS encryption, and TLS-only policy.
+3. **IAM & ECS (`ecs_iam.tf`):** Added `kms:Decrypt` (scoped to `aws_kms_key.data.arn`) to `ecs_secrets_read`, added `AWS_REGION` env var, and added container `healthCheck` targeting `/api/v1/health`.
+4. **Remote state documentation (`versions.tf`):** Documented encrypted S3 remote backend block (`encrypt = true`, `use_lockfile = true`) for staging/production applies.
+5. **Audit confirmed:** Zero `publicly_accessible = true`, zero SSH port `22`, zero hardcoded credentials, zero wildcard IAM resources on task/exec roles, KMS rotation enabled, RDS Multi-AZ & deletion protection enabled in production, Redis encryption in transit & at rest enabled.
+
+### Exact Files Changed
+- `infrastructure/terraform/versions.tf`
+- `infrastructure/terraform/networking.tf`
+- `infrastructure/terraform/s3_kms.tf`
+- `infrastructure/terraform/ecs_iam.tf`
+- `docs/SECURITY.md`
+- `PROJECT_REVIEW.md`
+
+### Validation Results & Blockers
+- **Terraform CLI validation:** **BLOCKED locally** — `terraform`, `tofu`, `tflint`, `checkov`, and `aws` CLI are not installed on this machine. Therefore `terraform fmt -check -recursive`, `terraform init -backend=false`, `terraform validate`, `terraform providers`, and `terraform plan` could not be executed.
+- **Static HCL check (PowerShell):** All 7 `.tf` files have balanced braces; zero hits for `publicly_accessible = true`, SSH port `22`, `AKIA*` keys, or hardcoded passwords.
+- **Backend/frontend tests:** Not run (zero application files modified).
+
+### Cost & Architecture Risks (Not Yet Provisioned)
+- **NAT Gateway:** Not yet added in `networking.tf` — required in private subnets for ECS egress to Secrets Manager/S3/ECR/ClamAV `freshclam` (~`$32–35/mo` per AZ plus data processing) OR use VPC Endpoints (S3 Gateway endpoint is free; ECR/Logs/Secrets Manager interface endpoints add ~`$7/mo` per AZ each).
+- **Production Multi-AZ:** RDS Multi-AZ and 2-node ElastiCache Redis roughly double DB/cache monthly costs in `production` compared to single-AZ `staging` (expected trade-off for HA).
+- **ElastiCache AUTH:** Add Secrets Manager-managed `auth_token` (or RBAC user group) in staging/production without committing tokens to HCL or state.
+- **Manual steps before apply:** Install Terraform `>= 1.6.0`, run `terraform fmt -check -recursive`, `terraform init -backend=false`, `terraform validate`, configure remote encrypted S3 state, add NAT/VPC endpoints + ALB/ECS service + ClamAV service definition, and review `terraform plan`.
+- No Git operations were performed. Stopped awaiting approval for Phase 15 Task 5.
+
+---
+
+## Phase 15 — Task 5: Comprehensive Security Audit & Hardening
+
+### Executive Summary
+Completed application-wide security audit (AST CSRF check, dangerous-pattern scan, headers, production startup safety, dependency audit) and implemented targeted hardening fixes (no Terraform/AWS/Git changes):
+1. **AST CSRF Audit:** 100% of authenticated state-changing endpoints enforce `verify_csrf_token`. Only the 9 intentional pre-session/unauthenticated/read-only-POST routes omit it (`register`, `login`, `verify-email`, `resend-verification`, `forgot-password`, `reset-password`, `oauth/google/callback` [signed `state` cookie], `service-areas/validate`, `pricing/estimate`).
+2. **Dangerous Pattern Scan:** Zero occurrences of `dangerouslySetInnerHTML`, `innerHTML`, `eval()`, `pickle`, `yaml.load`, `shell=True`, `verify=False`, `localStorage`, `sessionStorage`, or static `AKIA*` AWS keys across `backend/app/` and `frontend/src/`.
+3. **Vulnerabilities Found & Fixed:**
+   - **MEDIUM — Unsanitized `X-Request-ID` header (`backend/app/core/security.py`):** Client-supplied values are now validated against `^[A-Za-z0-9._-]{1,64}$`; invalid values are replaced with a fresh UUIDv4.
+   - **LOW — Missing API CSP & COOP/CORP headers (`backend/app/core/security.py`, `frontend/next.config.ts`):** Added `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on `/api/*` responses and `Cross-Origin-Opener-Policy: same-origin` / `Cross-Origin-Resource-Policy: same-site` on both backend and frontend.
+   - **HIGH — Missing fail-fast production startup guard (`backend/app/main.py`):** Added `_validate_production_settings()` rejecting `APP_DEBUG=true`, `FILE_ALLOW_UNSCANNED_DOWNLOADS=true`, missing/short `JWT_SECRET_KEY` (`< 32` chars), missing `DATABASE_URL`, or wildcard `*` CORS when `APP_ENV=production`.
+4. **Dependency Audit (`npm audit` / `pip`):**
+   - `npm audit`: `5` total (`next` moderate direct, `postcss` high transitive, `vitest` critical dev-only, `tinypool` critical dev-only, `@vitest/mocker` moderate dev-only) — deferred from blind major-version upgrades to avoid regressions on Next.js 15 / Vitest 3.
+   - `pip-audit`: not installed locally. Key security packages confirmed installed: `argon2-cffi 25.1.0`, `cryptography 51.0.1`, `PyJWT 2.15.1`, `fastapi 0.170.3`, `starlette 1.11.2`.
+
+### Exact Files Changed
+- `backend/app/core/security.py`
+- `backend/app/main.py`
+- `frontend/next.config.ts`
+- `backend/tests/test_phase15_security_audit.py`
+- `docs/SECURITY.md`
+- `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → initially 1 E501 in `test_phase15_security_audit.py:32`; fixed and confirmed `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`88 passed, 13 skipped, 1 warning in 90.25s (0:01:30)`**
+  - Skipped: `6` PostgreSQL, `5` Redis, `2` S3/ClamAV (awaiting live staging env vars).
+  - Warning: `StarletteDeprecationWarning` regarding `httpx` with `starlette.testclient`.
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Unit Tests:** `npm run test` → **`14 passed (14)` files / `29 passed (29)` tests** (`5.64s`)
+- **Frontend Build:** `npm run build` → **`45/45` static pages generated**, exit `0`
+
+### Remaining Risks & Manual Requirements
+- Review/plan targeted patch upgrades for `next` (moderate) and `vitest` (critical, dev-only) in a dedicated maintenance window.
+- Run `pip-audit` in CI/staging.
+- Complete live staging validation for PostgreSQL, Redis, S3, ClamAV, and Terraform before production launch.
+- No Git operations were performed. Stopped awaiting approval for Phase 15 Task 6.
+
+---
+
+## Phase 15 — Task 6: Performance & Load Testing
+
+### Summary
+Performed local performance baseline, SQL query-count audit, controlled concurrency sweep (1 → 25 virtual users), N+1 fix, and added repeatable performance regression tests (full details in `docs/PERFORMANCE_REPORT.md`):
+1. **Confirmed N+1 bottleneck eliminated (`backend/app/services/analytics.py`):** Replaced per-account `get_account_balance()` loop across `WRITER_PAYABLE:%` accounts with a single aggregate `GROUP BY LedgerLine.direction` query.
+   - `GET /api/v1/analytics/admin/finance`: SQL queries dropped **`54` → `14` (−74.1%, now O(1))**, P50 **`34.58` → `23.66` ms (−31.6%)**, P95 **`81.19` → `30.44` ms (−62.5%)**, P99 **`92.18` → `31.87` ms (−65.4%)**.
+2. **All other core endpoints confirmed O(1):** `health` (`0` queries), `/writers` (`8`), `/writers/{id}` (`8`), `/writers/{id}/reviews` (`4`), `/client/orders` (`18`), `/admin/overview` (`17`).
+3. **Repeatable benchmark & regression test:** Added `backend/scripts/perf_benchmark.py` and `backend/tests/test_phase15_performance.py` asserting bounded O(1) query counts (`/writers <= 12`, `/analytics/admin/finance <= 20` across 15 writers), exact `Decimal` payable total (`2700.00`), and `page_size=200` rejection (`422`).
+4. **Frontend bundles reviewed (no frontend files modified):** Shared First Load JS `103 kB`; `/` `999 B` (`124 kB` total); `/writers` `11.6 kB` (`134 kB` total); largest route `/client/orders/[order_id]` `9.96 kB` (`190 kB` total).
+
+### Exact Files Changed
+- `backend/app/services/analytics.py`
+- `backend/scripts/perf_benchmark.py`
+- `backend/tests/test_phase15_performance.py`
+- `docs/PERFORMANCE_REPORT.md`
+- `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → initially 3 issues in `perf_benchmark.py`; fixed and confirmed clean.
+- **Backend Tests:** `pytest -q` → **`89 passed, 13 skipped, 1 warning in 73.07s (0:01:13)`**
+  - Skipped: `6` PostgreSQL, `5` Redis, `2` S3/ClamAV (awaiting live staging env vars).
+  - Warning: `StarletteDeprecationWarning` regarding `httpx` with `starlette.testclient`.
+- **Frontend checks:** Not run (zero frontend files modified).
+
+### Remaining Limitations
+- External load tools (`k6`, `locust`, `wrk`, `ab`), live PostgreSQL (`EXPLAIN ANALYZE`), Redis, S3, ClamAV, and CDN Core Web Vitals (LCP/CLS/INP) require staging infrastructure.
+- No Git operations were performed. Stopped awaiting approval for Phase 15 Task 7.
+
+---
+
+## Phase 15 — Task 7: Monitoring, Observability & Disaster Recovery
+
+### Summary
+Implemented zero-dependency liveness/readiness probes, bounded-cardinality `ADMIN`-only application metrics, structured logging verification, and complete monitoring & disaster recovery runbooks (no AWS provisioning, no Terraform edits, no frontend edits, no Git operations):
+1. **Health probes (`backend/app/api/v1/endpoints/health.py`):**
+   - Preserved `GET /api/v1/health` (backward compatible).
+   - Added `GET /api/v1/health/live` (pure process check, no external deps).
+   - Added `GET /api/v1/health/ready` (checks DB `SELECT 1`, Redis `PING`, storage config, and scanner config; returns `503` on critical configured dependency outage without leaking secrets/IPs/credentials).
+2. **Bounded-cardinality metrics (`backend/app/core/metrics.py`, `backend/app/core/security.py`, `backend/app/api/v1/endpoints/admin_ops.py`):**
+   - Thread-safe `MetricsCollector` recording request totals, status classes (`2xx`/`3xx`/`4xx`/`5xx`), 4xx/5xx/429 counts, avg/max duration, and matched FastAPI route templates (`unmatched`/`other`, capped at `120` labels — never user IDs, order IDs, emails, or raw paths).
+   - Exposed strictly behind `ADMIN` authentication at `GET /api/v1/admin/metrics`.
+3. **Documentation:** Created `docs/MONITORING_AND_OBSERVABILITY.md` (proposed CloudWatch alarms, alerting thresholds, incident playbooks) and `docs/DISASTER_RECOVERY_RUNBOOK.md` (9-step PostgreSQL PITR restore runbook, Redis/S3 recovery, proposed/untested RTO/RPO targets).
+
+### Exact Files Changed
+- `backend/app/core/metrics.py` (new)
+- `backend/app/api/v1/endpoints/health.py`
+- `backend/app/core/security.py`
+- `backend/app/api/v1/endpoints/admin_ops.py`
+- `backend/tests/test_phase15_observability.py` (new)
+- `docs/MONITORING_AND_OBSERVABILITY.md` (new)
+- `docs/DISASTER_RECOVERY_RUNBOOK.md` (new)
+- `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`91 passed, 13 skipped, 1 warning in 75.79s (0:01:15)`**
+  - Skipped: `6` PostgreSQL, `5` Redis, `2` S3/ClamAV (awaiting live staging env vars).
+  - Warning: `StarletteDeprecationWarning` regarding `httpx` with `starlette.testclient`.
+- **Frontend checks:** Not run (zero frontend files modified).
+
+### Remaining Live Validation & Staging Requirements
+- Provision CloudWatch alarms from `docs/MONITORING_AND_OBSERVABILITY.md` in staging/production.
+- Execute live RDS PITR restore drill, Redis failover drill, S3 version recovery drill, and ClamAV restart drill to validate proposed RTO/RPO targets.
+- No Git operations were performed. Stopped awaiting approval for Phase 15 Task 8.
+
+---
+
+## Phase 15 — Task 8: Staging Deployment & Final Launch Verification
+
+### Summary
+Completed final local pre-deployment verification and created the comprehensive staging deployment report (`docs/STAGING_DEPLOYMENT_REPORT.md`). **No paid AWS resources were provisioned, no `terraform apply` was run, no Git operations were performed, and no Phase 16 work was started.**
+
+### Exact Files Created / Modified
+- `docs/STAGING_DEPLOYMENT_REPORT.md` (new — complete status table, exact commands, blockers & severity)
+- `PROJECT_REVIEW.md` (cumulative Phase 15 Task 8 record)
+
+### Exact Final Local Verification Results
+- **CLI Availability:** `terraform`, `tofu`, `aws`, `docker`, `psql`, `redis-server`, `clamd`, `k6`, `locust`, `pip-audit` → all `NOT_INSTALLED`.
+- **Backend:**
+  - `alembic heads` → `0016_phase14_reviews_and_ratings (head)`
+  - `python -m compileall -q app tests` → exit `0`
+  - `ruff check .` → `All checks passed!`
+  - `pytest -q` → **`91 passed, 13 skipped, 1 warning in 107.45s (0:01:47)`**
+    - Skipped: `6` PostgreSQL, `5` Redis, `2` S3/ClamAV (honestly awaiting live staging env vars).
+    - Warning: `StarletteDeprecationWarning` (`httpx` with `starlette.testclient`).
+- **Frontend:**
+  - `npm run typecheck` → exit `0`
+  - `npm run lint` → `✔ No ESLint warnings or errors`
+  - `npm run test` → **`14 passed (14)` files / `29 passed (29)` tests** (`5.33s`)
+  - `npm run build` → **`45/45` static pages generated**, exit `0`
+  - `npm audit` → `{"info":0,"low":0,"moderate":2,"high":1,"critical":2,"total":5}` (exit `1`)
+- **Playwright Browser E2E (real headless Chromium):**
+  - `npx playwright test` → **`2 passed (56.1s)`**
+
+### Final Launch-Readiness Assessment
+**READY FOR STAGING PROVISIONING — NOT YET READY FOR PRODUCTION LAUNCH.**
+- All application code across Phases 1–14 and all local hardening/observability/performance/E2E checks from Phase 15 Tasks 1–8 passed.
+- Production cutover remains gated on provisioning isolated AWS staging infrastructure, executing `terraform init/validate/plan`, running the 13 live integration tests (PostgreSQL, Redis, S3, ClamAV), running staging `k6`/`locust` load tests, completing RDS PITR/S3/Redis recovery drills, running `pip-audit`, and triaging the `5` `npm audit` advisories.
+- Stopped after Phase 15 Task 8 awaiting review.
+
+---
+
+## Staging Track — Task 1: Staging Infrastructure Setup & Deployment Preparation
+
+### Summary
+Prepared the staging infrastructure deployment blueprint, audited Docker/Amplify configs, added `backend/.dockerignore`, documented exact missing Terraform components, and produced an estimated single-AZ AWS staging cost breakdown (`docs/STAGING_INFRASTRUCTURE_SETUP.md`). **No AWS resources were provisioned, no `terraform apply` was run, and no Git operations were performed.**
+
+### Exact Files Created / Modified
+- `backend/.dockerignore` (new — prevents `.env`, `.venv/`, `storage_uploads/`, `tests/`, `scripts/`, and caches from entering Docker build context)
+- `docs/STAGING_INFRASTRUCTURE_SETUP.md` (new — architecture, CLI status, Terraform gap table, Docker audit, env vars, cost estimates, pre-deployment steps)
+- `PROJECT_REVIEW.md` (cumulative update)
+
+### Key Findings
+- `terraform`, `docker`, and `aws` CLI are **not installed** locally (`docker build`, `terraform validate/plan` remain blocked locally).
+- `backend/Dockerfile` is multi-stage, non-root (`appuser` UID `10001`), with `HEALTHCHECK` on `/api/v1/health`.
+- Missing Terraform components explicitly documented: NAT Gateway/VPC Endpoints, ALB+ACM HTTPS listener+target group (`/api/v1/health/ready`), ECR repository, Backend & ClamAV ECS services + private DNS, Secrets Manager `secrets` block in `ecs_iam.tf`, Redis `auth_token`, and CloudWatch alarms.
+- Estimated single-AZ AWS staging cost (`ap-south-1`): **`~$158–214 / mo`** (estimate only, not actual billing).
+- Stopped after Staging Track Task 1 awaiting review.
+
+---
+
+## Vercel + Supabase (₹0) Migration Audit
+
+### Summary
+Completed a read-only architectural migration audit evaluating Vercel Hobby + Supabase Free (`₹0`) for Assignment Wale Phases 1–15 (`docs/VERCEL_SUPABASE_MIGRATION_BLUEPRINT.md`). **No code was modified, no migrations were created/run, no cloud resources were provisioned, and no Git operations were performed.**
+
+### Key Findings
+- **Verdict:** **Viable for non-commercial staging/demo only — NOT compliant or safe for ₹0 commercial production.**
+- **Critical Blockers:**
+  1. **Vercel Hobby bans commercial use** (personal/non-commercial only per Vercel ToS).
+  2. **ClamAV (`clamd` TCP `3310`) cannot run on Vercel or Supabase** — fail-closed uploads return `503` without an external scanner host.
+  3. **Supabase Free has zero automated backups/PITR** and **auto-pauses after 7 days of inactivity** (unsafe for immutable financial ledgers).
+  4. **Vercel `4.5 MB` serverless body limit** conflicts with existing `5–20 MB` upload caps (requires signed direct-to-storage upload URLs).
+- **What migrates cleanly:** All 16 Alembic migrations (`0001`→`0016`) via Supavisor (port `6543`, `NullPool`, `prepare_threshold=None`), existing Argon2id/JWT/RBAC/CSRF auth (no need to rewrite to Supabase Auth), double-entry accounting, and Next.js 15 frontend (`NEXT_PUBLIC_API_BASE_URL=/api/v1` via same-origin rewrites).
+- **New adapters proposed (not yet implemented):** `SupabaseStorageBackend` and `PostgresSlidingWindowRateLimiter` behind existing `StorageBackend` / `RateLimiterBackend` Protocols.
+
+### Files Created / Modified
+- `docs/VERCEL_SUPABASE_MIGRATION_BLUEPRINT.md` (new)
+- `PROJECT_REVIEW.md` (cumulative update)
+- Stopped after migration audit awaiting review.
