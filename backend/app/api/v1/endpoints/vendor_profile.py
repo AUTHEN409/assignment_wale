@@ -51,6 +51,7 @@ from app.schemas.profile import (
     VendorVerificationStatusResponse,
 )
 from app.schemas.writers import VendorVisibilityResponse, VendorVisibilityUpdate
+from app.services.malware_scanner import scan_upload_or_reject
 from app.services.profiles import (
     ensure_vendor_not_suspended,
     get_owned_media_or_404,
@@ -180,6 +181,7 @@ async def upload_vendor_photo(
         purpose=MediaPurpose.PROFILE_PHOTO,
         settings=settings,
     )
+    scan_upload_or_reject(data, settings=settings, category="vendor_profile_photo")
     storage = get_storage_backend(settings)
     key = build_storage_key(
         purpose=MediaPurpose.PROFILE_PHOTO,

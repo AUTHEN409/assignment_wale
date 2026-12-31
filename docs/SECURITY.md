@@ -143,3 +143,18 @@
   - `POST /api/v1/client/orders/{order_id}/refunds`: `10` requests / `300s` per user
   - `POST /api/v1/admin/finance/payouts`: `20` requests / `60s` per admin user
 - **Writer Balance Listing Privacy**: `GET /api/v1/admin/finance/writer-balances` requires `ADMIN` and intentionally omits private vendor payout account fields.
+
+
+---
+
+## Phase 11 — Production Hardening Security Controls
+- **Private S3 + KMS:** `S3StorageBackend` enforces `aws:kms` (or `AES256` fallback), blocks path traversal, uses IAM roles (no static keys), and supports short-lived presigned downloads. Terraform enforces `block_public_*`, TLS-only bucket policy, and least-privilege task IAM.
+- **ClamAV Pre-Save Rejection:** `upload_conversation_file()` blocks `INFECTED` uploads with HTTP `422` **before** persisting bytes to storage and writes `FILE_UPLOAD_BLOCKED_INFECTED` to chat audit logs. Unconfigured scanners return `PENDING_SCAN` (never `CLEAN`).
+- **Distributed Rate Limiting:** `RedisSlidingWindowRateLimiter` defaults to **fail-closed (`HTTP 503`)** when Redis is unreachable, preventing rate-limit bypass during Redis outages.
+- **Database & Network Isolation:** RDS PostgreSQL (`5432`) and ElastiCache Redis (`6379`) accept ingress solely from the ECS task security group; encryption at rest and in transit enabled in Terraform.
+
+
+### Centralized Malware Scanning Policy (All Uploads)
+- Every upload route (`chat.py`, `client_profile.py`, `vendor_profile.py`, `media.py`, `manual_payments.py`) now enforces `scan_upload_or_reject()` before `storage.save()`.
+- `INFECTED` returns HTTP `422`; `SCAN_FAILED` returns HTTP `503`; `PENDING_SCAN` is rejected with HTTP `503` in production or whenever `MALWARE_SCAN_ENABLED=true`.
+- `ClamAVSocketScanner` reads fragmented TCP responses up to `64 KB` until NUL/newline terminator; incomplete/interrupted responses never classify as `CLEAN`.

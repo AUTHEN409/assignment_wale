@@ -63,7 +63,7 @@ from app.services.chat import (
     serialize_file_record,
     serialize_message,
 )
-from app.services.malware_scanner import get_malware_scanner
+from app.services.malware_scanner import get_malware_scanner, scan_upload_or_reject
 from app.services.notifications import create_notification, notify_admins
 from app.services.storage import (
     build_order_storage_key,
@@ -377,7 +377,26 @@ async def upload_conversation_file(
     )
 
     scanner = get_malware_scanner(settings)
-    scan_result = scanner.scan(data)
+    try:
+        scan_result = scan_upload_or_reject(
+            data,
+            settings=settings,
+            category=category.value,
+            scanner=scanner,
+        )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT:
+            record_chat_audit(
+                db,
+                order_id=order.id,
+                conversation_id=conv.id,
+                actor_user_id=ctx.user.id,
+                actor_role=actor_role,
+                action="FILE_UPLOAD_BLOCKED_INFECTED",
+                detail="Blocked infected upload before storage save.",
+            )
+            db.commit()
+        raise
 
     storage = get_storage_backend(settings)
     storage_key = build_order_storage_key(order_id=order.id, extension=ext)

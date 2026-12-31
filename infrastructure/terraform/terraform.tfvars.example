@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars for staging/production. NEVER commit real ARNs or secrets.
+aws_region               = "ap-south-1"
+environment              = "staging"
+backend_image            = "<ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/assignment-wale-backend:latest"
+secrets_manager_arn      = "arn:aws:secretsmanager:ap-south-1:<ACCOUNT_ID>:secret:assignment-wale/staging-XXXXXX"
+db_backup_retention_days = 14

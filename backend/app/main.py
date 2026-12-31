@@ -11,6 +11,7 @@ from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.rate_limit import configure_rate_limiter_from_settings
 from app.core.security import RequestContextAndSecurityHeadersMiddleware
 
 logger = logging.getLogger("app.startup")
@@ -41,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure a FastAPI application instance."""
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
+    configure_rate_limiter_from_settings(resolved_settings)
 
     app = FastAPI(
         title=resolved_settings.app_name,

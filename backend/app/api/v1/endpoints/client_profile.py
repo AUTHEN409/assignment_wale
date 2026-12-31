@@ -20,6 +20,7 @@ from app.schemas.profile import (
     ClientProfileUpdate,
     ProfileCompletionResponse,
 )
+from app.services.malware_scanner import scan_upload_or_reject
 from app.services.profiles import get_client_profile_or_404, refresh_client_completion
 from app.services.storage import (
     build_storage_key,
@@ -137,6 +138,7 @@ async def upload_client_photo(
         purpose=MediaPurpose.PROFILE_PHOTO,
         settings=settings,
     )
+    scan_upload_or_reject(data, settings=settings, category="client_profile_photo")
     storage = get_storage_backend(settings)
     key = build_storage_key(
         purpose=MediaPurpose.PROFILE_PHOTO,

@@ -41,6 +41,7 @@ from app.schemas.manual_payment import (
     PublicPaymentInstructionsResponse,
 )
 from app.services.accounting import post_payment_verified_entry
+from app.services.malware_scanner import scan_upload_or_reject
 from app.services.manual_payments import (
     get_configured_payment_methods,
     get_or_create_payment_settings,
@@ -262,6 +263,7 @@ async def submit_manual_payment(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail="Payment proof exceeds maximum allowed size.",
             )
+        scan_upload_or_reject(data, settings=settings, category="payment_proof")
         proof_key = f"payment-proofs/{order.id}/{uuid.uuid4().hex}{ext}"
         storage.save(proof_key, data)
         proof_name = safe_name

@@ -160,11 +160,122 @@ class LocalStorageBackend:
             path.unlink()
 
 
+class S3StorageBackend:
+    """Private AWS S3 storage adapter with KMS/AES256 encryption and presigned downloads.
+
+    Uses IAM task roles / default boto3 credential chain — never static keys in code.
+    """
+
+    backend_name = "s3"
+
+    def __init__(
+        self,
+        *,
+        bucket: str,
+        region: str = "us-east-1",
+        kms_key_id: str | None = None,
+        presigned_expire_seconds: int = 300,
+        client: object | None = None,
+    ) -> None:
+        if not bucket or not bucket.strip():
+            raise ValueError("AWS_S3_BUCKET must be configured for S3StorageBackend.")
+        self.bucket = bucket.strip()
+        self.region = region
+        self.kms_key_id = kms_key_id.strip() if kms_key_id and kms_key_id.strip() else None
+        self.presigned_expire_seconds = presigned_expire_seconds
+        self._client = client
+
+    def _get_client(self):  # type: ignore[no-untyped-def]
+        if self._client is not None:
+            return self._client
+        try:
+            import boto3
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="boto3 is required for S3 storage backend.",
+            ) from exc
+        self._client = boto3.client("s3", region_name=self.region)
+        return self._client
+
+    @staticmethod
+    def _validate_key(key: str) -> str:
+        cleaned = key.lstrip("/")
+        if not cleaned or ".." in cleaned.split("/") or "\\" in cleaned:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid storage key.",
+            )
+        return cleaned
+
+    def save(self, key: str, data: bytes) -> None:
+        safe_key = self._validate_key(key)
+        kwargs: dict[str, object] = {
+            "Bucket": self.bucket,
+            "Key": safe_key,
+            "Body": data,
+        }
+        if self.kms_key_id:
+            kwargs["ServerSideEncryption"] = "aws:kms"
+            kwargs["SSEKMSKeyId"] = self.kms_key_id
+        else:
+            kwargs["ServerSideEncryption"] = "AES256"
+        self._get_client().put_object(**kwargs)
+
+    def read(self, key: str) -> bytes:
+        safe_key = self._validate_key(key)
+        try:
+            resp = self._get_client().get_object(Bucket=self.bucket, Key=safe_key)
+        except Exception as exc:
+            err_code = getattr(exc, "response", {}).get("Error", {}).get("Code")
+            if err_code in {"NoSuchKey", "404"}:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Stored file not found.",
+                ) from exc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Failed to read object from S3 storage.",
+            ) from exc
+        body = resp["Body"].read()
+        return bytes(body)
+
+    def delete(self, key: str) -> None:
+        safe_key = self._validate_key(key)
+        self._get_client().delete_object(Bucket=self.bucket, Key=safe_key)
+
+    def generate_presigned_download_url(
+        self,
+        key: str,
+        *,
+        filename: str | None = None,
+        expires_in: int | None = None,
+    ) -> str:
+        safe_key = self._validate_key(key)
+        params: dict[str, str] = {"Bucket": self.bucket, "Key": safe_key}
+        if filename:
+            safe_name = sanitize_filename(filename)
+            params["ResponseContentDisposition"] = f'attachment; filename="{safe_name}"'
+        url = self._get_client().generate_presigned_url(
+            "get_object",
+            Params=params,
+            ExpiresIn=expires_in or self.presigned_expire_seconds,
+        )
+        return str(url)
+
+
 def get_storage_backend(settings: Settings) -> StorageBackend:
     if settings.storage_backend == "s3":
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="S3 storage backend is not configured in this environment yet.",
+        if not settings.aws_s3_bucket or not settings.aws_s3_bucket.strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="S3 storage backend requires AWS_S3_BUCKET to be configured.",
+            )
+        return S3StorageBackend(
+            bucket=settings.aws_s3_bucket,
+            region=settings.aws_region,
+            kms_key_id=settings.aws_kms_key_id,
+            presigned_expire_seconds=settings.aws_s3_presigned_url_expire_seconds,
         )
     return LocalStorageBackend(settings.storage_local_root)
 

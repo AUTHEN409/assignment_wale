@@ -116,14 +116,24 @@ class Settings(BaseSettings):
     default_service_city: str = Field(default="Indore")
     nearby_radii_km: str = Field(default="5,10,15")
 
-    # Media Storage (local dev backend; replaceable with AWS S3)
+    # Media Storage (local dev backend; AWS S3 in production)
     storage_backend: Literal["local", "s3"] = Field(default="local")
     storage_local_root: str = Field(default="./storage_uploads")
+    aws_s3_presigned_url_expire_seconds: int = Field(default=300, ge=30, le=3600)
     max_profile_photo_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
     max_document_file_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
     max_order_attachment_bytes: int = Field(default=20 * 1024 * 1024, ge=1024)
 
-    # Phase 7 Chat & Malware Scanning
+    # Phase 11 Distributed Rate Limiting (memory for dev/test; redis for multi-task prod)
+    rate_limit_backend: Literal["memory", "redis"] = Field(default="memory")
+    redis_url: str | None = Field(default=None)
+    redis_key_prefix: str = Field(default="acadly:rl")
+    rate_limit_fail_closed: bool = Field(
+        default=True,
+        description="Return 503 if Redis is unreachable instead of falling back to local memory",
+    )
+
+    # Phase 7/11 Chat & Malware Scanning
     chat_max_message_length: int = Field(default=4000, ge=50, le=20000)
     malware_scan_enabled: bool = Field(
         default=False,
@@ -131,6 +141,7 @@ class Settings(BaseSettings):
     )
     malware_scan_host: str | None = Field(default=None)
     malware_scan_port: int = Field(default=3310, ge=1, le=65535)
+    malware_scan_timeout_seconds: float = Field(default=10.0, ge=1.0, le=60.0)
     file_allow_unscanned_downloads: bool = Field(
         default=False,
         description=(

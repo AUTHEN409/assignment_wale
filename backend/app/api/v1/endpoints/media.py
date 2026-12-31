@@ -26,6 +26,7 @@ from app.models.profile import (
     VisibilityScope,
 )
 from app.schemas.profile import MediaFileResponse
+from app.services.malware_scanner import scan_upload_or_reject
 from app.services.storage import (
     build_storage_key,
     get_storage_backend,
@@ -68,6 +69,7 @@ async def upload_media(
         purpose=purpose,
         settings=settings,
     )
+    scan_upload_or_reject(data, settings=settings, category=purpose.value)
     storage = get_storage_backend(settings)
     storage_key = build_storage_key(
         purpose=purpose,

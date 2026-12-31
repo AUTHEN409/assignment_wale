@@ -1,18 +1,33 @@
-"""In-memory sliding-window rate limiter for authentication endpoints.
+"""Distributed & process-local sliding-window rate limiting.
 
-Note: In multi-instance production deployments (e.g. multiple ECS Fargate tasks),
-back this interface with Redis or AWS WAF rate-based rules.
+- Local dev/test: SlidingWindowRateLimiter (in-memory, thread-safe).
+- Production multi-instance: RedisSlidingWindowRateLimiter backed by Redis sorted sets.
+- Safe failure handling: fail-closed (HTTP 503) by default when Redis is unreachable, or
+  explicitly logged fail-open fallback to local memory when RATE_LIMIT_FAIL_CLOSED=false.
 """
 
+from __future__ import annotations
+
+import logging
 import threading
 import time
+import uuid
 from collections import defaultdict, deque
+from typing import Protocol
 
 from fastapi import HTTPException, status
 
+logger = logging.getLogger("app.rate_limit")
+
+
+class RateLimiterBackend(Protocol):
+    def check(self, key: str, *, limit: int, window_seconds: int) -> None: ...
+
+    def reset(self) -> None: ...
+
 
 class SlidingWindowRateLimiter:
-    """Thread-safe sliding-window rate limiter."""
+    """Thread-safe in-memory sliding-window rate limiter (single process)."""
 
     def __init__(self) -> None:
         self._buckets: dict[str, deque[float]] = defaultdict(deque)
@@ -39,4 +54,120 @@ class SlidingWindowRateLimiter:
             self._buckets.clear()
 
 
-rate_limiter = SlidingWindowRateLimiter()
+class RedisSlidingWindowRateLimiter:
+    """Distributed sliding-window rate limiter backed by Redis sorted sets."""
+
+    def __init__(
+        self,
+        *,
+        redis_url: str | None = None,
+        key_prefix: str = "acadly:rl",
+        fail_closed: bool = True,
+        fallback: SlidingWindowRateLimiter | None = None,
+        client: object | None = None,
+    ) -> None:
+        self.redis_url = redis_url
+        self.key_prefix = key_prefix.strip(":") or "acadly:rl"
+        self.fail_closed = fail_closed
+        self._fallback = fallback or SlidingWindowRateLimiter()
+        self._client = client
+
+    def _get_client(self):  # type: ignore[no-untyped-def]
+        if self._client is not None:
+            return self._client
+        if not self.redis_url:
+            raise RuntimeError("REDIS_URL must be configured when RATE_LIMIT_BACKEND=redis.")
+        import redis
+
+        self._client = redis.Redis.from_url(
+            self.redis_url,
+            socket_timeout=2.0,
+            socket_connect_timeout=2.0,
+            decode_responses=True,
+        )
+        return self._client
+
+    def check(self, key: str, *, limit: int, window_seconds: int) -> None:
+        now_ms = int(time.time() * 1000)
+        cutoff_ms = now_ms - (window_seconds * 1000)
+        redis_key = f"{self.key_prefix}:{key}"
+        member = f"{now_ms}:{uuid.uuid4().hex}"
+        try:
+            client = self._get_client()
+            pipe = client.pipeline(transaction=True)
+            pipe.zremrangebyscore(redis_key, "-inf", cutoff_ms)
+            pipe.zcard(redis_key)
+            pipe.zadd(redis_key, {member: now_ms})
+            pipe.expire(redis_key, window_seconds + 1)
+            results = pipe.execute()
+            current_count = int(results[1])
+        except Exception as exc:  # noqa: BLE001
+            logger.error("redis_rate_limiter_error", extra={"event": "redis_rl_error"})
+            if self.fail_closed:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Rate limiting service temporarily unavailable.",
+                ) from exc
+            self._fallback.check(key, limit=limit, window_seconds=window_seconds)
+            return
+
+        if current_count >= limit:
+            # Remove the optimistically added member so rejected hits do not extend lockouts.
+            try:
+                self._get_client().zrem(redis_key, member)
+            except Exception:  # noqa: BLE001
+                logger.debug("redis_zrem_cleanup_failed", extra={"event": "redis_rl_cleanup"})
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many requests. Please wait before trying again.",
+                headers={"Retry-After": str(window_seconds)},
+            )
+
+    def reset(self) -> None:
+        """Clear local fallback and Redis keys matching prefix (tests only)."""
+        self._fallback.reset()
+        try:
+            client = self._get_client()
+            keys = list(client.scan_iter(match=f"{self.key_prefix}:*"))
+            if keys:
+                client.delete(*keys)
+        except Exception:  # noqa: BLE001
+            logger.debug("redis_reset_failed", extra={"event": "redis_rl_reset"})
+
+
+class _RateLimiterProxy:
+    """Global proxy preserving existing `rate_limiter.check(...)` imports across the app."""
+
+    def __init__(self) -> None:
+        self._local = SlidingWindowRateLimiter()
+        self._active: RateLimiterBackend = self._local
+
+    def configure(self, backend: RateLimiterBackend) -> None:
+        self._active = backend
+
+    def use_memory(self) -> None:
+        self._active = self._local
+
+    def check(self, key: str, *, limit: int, window_seconds: int) -> None:
+        self._active.check(key, limit=limit, window_seconds=window_seconds)
+
+    def reset(self) -> None:
+        self._active.reset()
+
+
+def configure_rate_limiter_from_settings(settings: object) -> RateLimiterBackend:
+    """Configure global rate limiter from app Settings without breaking local tests."""
+    backend_name = getattr(settings, "rate_limit_backend", "memory")
+    if backend_name == "redis":
+        redis_limiter = RedisSlidingWindowRateLimiter(
+            redis_url=getattr(settings, "redis_url", None),
+            key_prefix=getattr(settings, "redis_key_prefix", "acadly:rl"),
+            fail_closed=bool(getattr(settings, "rate_limit_fail_closed", True)),
+        )
+        rate_limiter.configure(redis_limiter)
+        return redis_limiter
+    rate_limiter.use_memory()
+    return rate_limiter
+
+
+rate_limiter = _RateLimiterProxy()

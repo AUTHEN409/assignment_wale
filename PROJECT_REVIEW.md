@@ -1071,3 +1071,72 @@ Completed Phase 10A–10G without modifying migrations `0001`–`0012`, introduc
 - No API contract breaking changes.
 - Automated tests run on in-memory SQLite (where `SELECT ... FOR UPDATE` is a no-op). The PostgreSQL dialect compilation test asserts `FOR UPDATE` SQL generation, but **live PostgreSQL migration (`0001`→`0013`) and concurrent two-session refund/payout/recovery tests remain mandatory in staging before production deployment**.
 - No Git mutations were performed. Phase 11 has not been started.
+
+
+---
+
+## Phase 11 — Production Hardening & Infrastructure
+
+### Summary
+Implemented all six Phase 11 production-hardening infrastructure areas (adapters, safeguards, IaC, runbooks, and tests) without modifying migrations `0001`–`0013`, performing any Git mutations, provisioning live AWS resources, or starting Phase 12.
+
+### Key Files Created / Modified
+- **Backend Modified:** `backend/requirements.txt` (`boto3`, `redis`), `backend/.env.example`, `backend/app/core/config.py`, `backend/app/core/rate_limit.py`, `backend/app/main.py`, `backend/app/services/storage.py`, `backend/app/services/malware_scanner.py`, `backend/app/api/v1/endpoints/chat.py`
+- **Backend Tests Created:** `backend/tests/test_phase11_infrastructure.py`, `backend/tests/test_phase11_postgres_integration.py` (gated by `TEST_POSTGRES_URL`)
+- **Terraform IaC Created (`infrastructure/terraform/`):** `versions.tf`, `variables.tf`, `networking.tf`, `s3_kms.tf`, `rds_redis.tf`, `ecs_iam.tf`, `outputs.tf`, `terraform.tfvars.example` (frontend remains separate in `infrastructure/amplify.yml`)
+- **Documentation Created / Updated:** `docs/PHASE_11_PRODUCTION_HARDENING.md`, `docs/DEPLOYMENT_ARCHITECTURE.md`, `docs/DISASTER_RECOVERY.md`, `docs/SECURITY.md`, `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Alembic:** `alembic heads` → `0013_phase10_notifications (head)` (single linear head)
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`69 passed, 2 skipped, 1 warning in 314.48s`** (the 2 skipped are `test_phase11_postgres_integration.py`, honestly skipped because `TEST_POSTGRES_URL` is not configured)
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` → **`11 passed (11)` files / `25 passed (25)` tests**
+- **Frontend Build:** `npm run build` → **`38/38` static pages generated**, exit `0`
+- **Terraform static secret scan:** zero hardcoded credentials (`manage_master_user_password = true` only)
+
+### Externally Blocked Items (Not Available Locally)
+- `docker`, `psql`, `terraform`, `redis-server`, and `clamd` are **not installed** in the local Windows environment.
+- Live PostgreSQL migration/concurrency execution, live S3 upload/download verification, live Redis rate-limit verification, live ClamAV scan verification, `terraform fmt`/`validate`, and RDS restore drill remain **BLOCKED** pending staging AWS/container infrastructure.
+- No Git operations performed. Phase 12 has not been started.
+
+
+---
+
+## Phase 11 Security Correction — Centralized Malware Scanning for All Uploads
+
+### Root Cause
+ClamAV scanning was previously invoked only in `backend/app/api/v1/endpoints/chat.py`. The remaining four upload endpoints (`client_profile.py`, `vendor_profile.py`, `media.py`, `manual_payments.py`) persisted validated bytes directly via `storage.save()` without scanning. In addition, `ClamAVSocketScanner.scan()` performed a single `recv(4096)` read instead of reading until the protocol terminator.
+
+### Changes Implemented
+- **Centralized Policy (`backend/app/services/malware_scanner.py`):**
+  - Added shared `scan_upload_or_reject()` returning `ScanResult` on `CLEAN` (or `PENDING_SCAN` in non-production with `MALWARE_SCAN_ENABLED=false`), raising HTTP `422` on `INFECTED`, and raising HTTP `503` on `SCAN_FAILED`, unexpected exceptions, or `PENDING_SCAN` in production / when scanning is enabled.
+  - Hardened `ClamAVSocketScanner._read_full_response()` to read fragmented TCP chunks up to `64 KB` until NUL/newline terminator with a bounded timeout; incomplete, empty, or malformed responses always return `SCAN_FAILED`.
+- **Wired Into All 5 Upload Endpoints (after validation, before `storage.save()`):**
+  - `backend/app/api/v1/endpoints/chat.py` (also records `FILE_UPLOAD_BLOCKED_INFECTED` audit event on `422`)
+  - `backend/app/api/v1/endpoints/client_profile.py`
+  - `backend/app/api/v1/endpoints/vendor_profile.py`
+  - `backend/app/api/v1/endpoints/media.py`
+  - `backend/app/api/v1/endpoints/manual_payments.py`
+- **Tests (`backend/tests/test_phase11_infrastructure.py`):**
+  - `test_clamav_fragmented_malformed_and_interrupted_responses`
+  - `test_scan_upload_or_reject_policy_all_outcomes`
+  - `test_media_upload_blocks_infected_and_scan_failed_without_saving`
+- **Documentation:** Updated `docs/PHASE_11_PRODUCTION_HARDENING.md`, `docs/SECURITY.md`, and `PROJECT_REVIEW.md`.
+
+### Exact Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!` (after fixing 3 import-sort items)
+- **Backend Tests:**
+  - Full suite run: `pytest -q` → `71 passed, 2 skipped, 1 failed` (`test_media_upload_blocks_infected_and_scan_failed_without_saving` failed due to wrong enum literal `PORTFOLIO_ATTACHMENT` instead of `PORTFOLIO`)
+  - After fixing enum literal to `PORTFOLIO`: `pytest tests/test_phase11_infrastructure.py -v` → **`7 passed, 1 warning in 1.54s`**
+  - The `2 skipped` tests are `test_phase11_postgres_integration.py` (`TEST_POSTGRES_URL` not set locally).
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` → **`11 passed (11)` files / `25 passed (25)` tests**
+- **Frontend Build:** `npm run build` → **`38/38` static pages generated**, exit `0`
+
+### Boundaries Confirmed
+- No database migrations modified. No AWS resources provisioned. No Git operations performed. Phase 12 not started.
