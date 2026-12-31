@@ -29,6 +29,7 @@ class ModerationEntityType(enum.StrEnum):
     PORTFOLIO_ITEM = "PORTFOLIO_ITEM"
     MEDIA_FILE = "MEDIA_FILE"
     ORDER = "ORDER"
+    ORDER_REVIEW = "ORDER_REVIEW"
     OTHER = "OTHER"
 
 

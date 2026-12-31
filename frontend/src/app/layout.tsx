@@ -22,7 +22,7 @@ const fontMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: `${siteConfig.name} — Phase 1 Foundation`,
+    default: `${siteConfig.name} — Academic Services Marketplace`,
     template: `%s | ${siteConfig.name}`,
   },
   description: siteConfig.description,

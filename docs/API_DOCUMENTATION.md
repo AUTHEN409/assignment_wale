@@ -255,3 +255,18 @@ All `/api/v1/admin/*` routes strictly require `ADMIN` role and double-submit CSR
 - `GET /api/v1/analytics/vendor/earnings` *(VENDOR, own data only)* — Gross value, commission deducted, net earnings, payouts, and monthly earnings.
 - `GET /api/v1/analytics/vendor/performance` *(VENDOR, own data only)* — Completion rate, order status breakdown, and language completion summary.
 - `GET /api/v1/analytics/reports/export?report_type=orders|finance|languages&format=csv|xlsx|pdf&start_date=&end_date=` *(Role-scoped)* — Pure-stdlib CSV, XLSX, and PDF exports matching analytics figures with safe filenames and `5000`-row cap.
+
+
+---
+
+## Phase 14 — Verified Reviews & Ratings
+
+- `POST /api/v1/orders/{order_id}/review` *(CLIENT, CSRF)* — Submit one verified review (`rating` 1–5, optional plain-text `comment` ≤ 2000 chars) on an owned `COMPLETED` order (`409` on non-completed or duplicate).
+- `PATCH /api/v1/orders/{order_id}/review` *(CLIENT, CSRF)* — Edit existing review within **7 days** of creation (original client only; `409` after window expires).
+- `GET /api/v1/orders/{order_id}/review` *(CLIENT/VENDOR/ADMIN authorized for order)* — Fetch order-scoped review detail including `can_edit` and `edit_window_ends_at`.
+- `GET /api/v1/writers/{vendor_id}/reviews?page=1&page_size=10` *(Public)* — Paginated non-hidden reviews with anonymized reviewer display label and bulk-aggregated `{ average_rating, review_count }` (zero client PII).
+- `POST /api/v1/vendor/reviews/{review_id}/reply` *(VENDOR, CSRF)* — Single public reply by the reviewed vendor (`409` if already replied).
+- `GET /api/v1/admin/reviews?hidden_only=false` *(ADMIN)* — List reviews for administrative moderation.
+- `POST /api/v1/admin/reviews/{review_id}/moderate` *(ADMIN, CSRF)* — Hide or restore a review with mandatory `reason` (writes Phase 12 `AdminAuditEvent`).
+- `POST /api/v1/reports` now accepts `entity_type: "ORDER_REVIEW"`; resolving with `action_taken: "HIDE_CONTENT"` hides the review non-destructively.
+- `GET /api/v1/writers` and `GET /api/v1/writers/{vendor_id}` now include optional `average_rating` (`float | null`) and `review_count` (`int`) computed via one bulk `GROUP BY` query.

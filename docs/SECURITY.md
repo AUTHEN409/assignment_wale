@@ -182,3 +182,13 @@
 - **Role-Scoped Analytics & Exports:** All `/analytics/admin/*` endpoints require `ADMIN`. Client and vendor analytics/exports derive identity strictly from authenticated session context — never from request parameters.
 - **Server-Side Language Matching:** `ensure_vendor_language_eligibility()` enforces `HINDI` / `ENGLISH` matching on both quotation request creation **and** quotation acceptance inside the transaction (`409 Conflict` on mismatch or unconfigured writer; `422` on unsupported language).
 - **Safe Exports:** CSV/XLSX/PDF downloads enforce role scoping, safe filenames, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, and `5000`-row cap.
+
+
+---
+
+## Phase 14 — Reviews, Moderation & Landing Page Security Controls
+- **Verified-Order Integrity:** Only the owning `CLIENT` of a `COMPLETED` order may submit a review (`UNIQUE(order_id)` + DB `CHECK rating BETWEEN 1 AND 5`). `vendor_profile_id` and `client_user_id` are derived server-side from the `Order`.
+- **7-Day Edit Window:** `PATCH /api/v1/orders/{order_id}/review` enforces ownership and rejects edits after 7 days from creation (`409 Conflict`).
+- **Plain-Text Content Safety:** Comments and vendor replies are rendered strictly as plain React text (never `dangerouslySetInnerHTML`) with a `2000`-char cap.
+- **Reviewer Privacy:** Public review endpoints expose only anonymized labels (first name + last initial, or `"Verified Client"`) — never email, phone, address, or `user_id`.
+- **Non-Destructive Moderation & Audit:** Review hide/restore actions require `ADMIN`, CSRF, and mandatory reason, recording Phase 12 `AdminAuditEvent` entries (`REVIEW_HIDDEN` / `REVIEW_RESTORED`) and excluding hidden reviews from public lists and average calculations.

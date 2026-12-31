@@ -16,10 +16,16 @@ import {
   type ModerationReport,
   type PlatformAnnouncement,
 } from "@/lib/api/admin-ops";
+import {
+  fetchAdminReviews,
+  moderateAdminReview,
+  type OrderReviewDetail,
+} from "@/lib/api/reviews";
 
 export default function AdminModerationPage() {
   const [reports, setReports] = React.useState<ModerationReport[]>([]);
   const [announcements, setAnnouncements] = React.useState<PlatformAnnouncement[]>([]);
+  const [reviews, setReviews] = React.useState<OrderReviewDetail[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -31,13 +37,15 @@ export default function AdminModerationPage() {
   const load = React.useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [rRes, aRes] = await Promise.allSettled([
+    const [rRes, aRes, revRes] = await Promise.allSettled([
       fetchAdminModerationReports(),
       fetchActiveAnnouncements(),
+      fetchAdminReviews(false),
     ]);
     if (rRes.status === "fulfilled") setReports(rRes.value);
     else setError(rRes.reason instanceof Error ? rRes.reason.message : "Failed to load reports.");
     if (aRes.status === "fulfilled") setAnnouncements(aRes.value);
+    if (revRes.status === "fulfilled") setReviews(revRes.value);
     setLoading(false);
   }, []);
 
@@ -98,8 +106,8 @@ export default function AdminModerationPage() {
         <CardHeader>
           <CardTitle>Moderation Reports Queue</CardTitle>
           <CardDescription>
-            Non-destructive content moderation for reports, portfolios, and media. Note: post-order
-            review moderation is not active because Reviews are not implemented yet.
+            Non-destructive content moderation for reports, portfolios, media, and verified order
+            reviews (all actions require a reason and write to the audit log).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -118,7 +126,7 @@ export default function AdminModerationPage() {
                 </div>
                 {r.description ? <p className="text-xs text-muted-foreground">{r.description}</p> : null}
                 <div className="flex flex-wrap gap-2">
-                  {["PORTFOLIO_ITEM", "MEDIA_FILE"].includes(r.entity_type) ? (
+                  {["PORTFOLIO_ITEM", "MEDIA_FILE", "ORDER_REVIEW"].includes(r.entity_type) ? (
                     <Button
                       size="sm"
                       variant="destructive"
@@ -134,6 +142,57 @@ export default function AdminModerationPage() {
                     Dismiss
                   </Button>
                 </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Verified Order Reviews Moderation</CardTitle>
+          <CardDescription>
+            Hide or restore completed-order reviews with a mandatory reason (logged to AdminAuditEvent).
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Loading reviews...</p>
+          ) : reviews.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No reviews submitted yet.</p>
+          ) : (
+            reviews.map((rev) => (
+              <div key={rev.id} className="space-y-2 rounded-lg border p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold">
+                    {rev.rating} / 5 stars · Order {rev.order_id.slice(0, 8)}
+                  </span>
+                  <Badge variant="outline">{rev.is_hidden ? "HIDDEN" : "VISIBLE"}</Badge>
+                </div>
+                {rev.comment ? <p className="whitespace-pre-wrap text-muted-foreground">{rev.comment}</p> : null}
+                {rev.moderation_reason ? (
+                  <p className="text-xs text-muted-foreground">Last reason: {rev.moderation_reason}</p>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant={rev.is_hidden ? "outline" : "destructive"}
+                  onClick={async () => {
+                    const reason = window.prompt(
+                      `Enter reason to ${rev.is_hidden ? "restore" : "hide"} this review (min 5 chars):`,
+                    );
+                    if (!reason || reason.trim().length < 5) return;
+                    try {
+                      setError(null);
+                      await moderateAdminReview(rev.id, !rev.is_hidden, reason.trim());
+                      setNotice(rev.is_hidden ? "Review restored." : "Review hidden.");
+                      await load();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Moderation failed.");
+                    }
+                  }}
+                >
+                  {rev.is_hidden ? "Restore Review" : "Hide Review"}
+                </Button>
               </div>
             ))
           )}

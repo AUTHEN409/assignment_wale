@@ -98,6 +98,7 @@ from app.models.profile import (
     VisibilityScope,
     WorkPreference,
 )
+from app.models.review import OrderReview
 
 __all__ = [
     "AccountType",
@@ -145,6 +146,7 @@ __all__ = [
     "OrderLogisticsHistory",
     "OrderMessage",
     "OrderMilestone",
+    "OrderReview",
     "OrderStatus",
     "OrderStatusHistory",
     "PasswordResetToken",

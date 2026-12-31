@@ -8,6 +8,7 @@ import { ArrowLeft, CheckCircle2, Play, Send } from "lucide-react";
 import { OrderChatPanel } from "@/components/chat/order-chat-panel";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { OrderTimeline } from "@/components/orders/order-timeline";
+import { OrderReviewCard } from "@/components/reviews/order-review-card";
 import { ProfileShell } from "@/components/profiles/profile-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -404,6 +405,8 @@ export default function VendorOrderDetailPage() {
               </Card>
             </div>
           ) : null}
+
+          <OrderReviewCard orderId={order.id} orderStatus={order.status} viewerRole="VENDOR" />
         </div>
       )}
     </ProfileShell>

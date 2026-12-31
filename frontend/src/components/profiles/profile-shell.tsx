@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 
 import { RoleGuard } from "@/components/auth/role-guard";
 import { DashboardLayout, type PortalKey } from "@/components/layouts/dashboard-layout";
+import { AnnouncementsBanner } from "@/components/shared/announcements-banner";
 import type { UserRole } from "@/lib/api/auth";
 
 interface ProfileShellProps {
@@ -75,7 +76,10 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
         pageTitle={pageTitle}
         navItems={navItems}
       >
-        <div className="mx-auto max-w-5xl space-y-6">{children}</div>
+        <div className="mx-auto max-w-5xl space-y-6">
+          {portal === "client" || portal === "vendor" ? <AnnouncementsBanner /> : null}
+          {children}
+        </div>
       </DashboardLayout>
     </RoleGuard>
   );

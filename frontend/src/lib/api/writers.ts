@@ -77,6 +77,8 @@ export interface PublicWriterCard {
   can_accept_new_orders?: boolean;
   is_verified: boolean;
   verification_status: string;
+  average_rating?: number | null;
+  review_count?: number;
   portfolio_previews: PublicPortfolioPreview[];
   sample_previews: PublicSamplePreview[];
   joined_at: string;
@@ -98,6 +100,8 @@ export interface PublicWriterDetail {
   verification_status: string;
   availability_label?: WriterAvailabilityLabel;
   can_accept_new_orders?: boolean;
+  average_rating?: number | null;
+  review_count?: number;
   visible_sections: Record<string, boolean>;
   educations: PublicEducation[];
   subjects: PublicSubject[];

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, FileText, GraduationCap } from "lucide-react";
+import { ArrowRight, CheckCircle2, FileText, GraduationCap, Star } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,12 @@ export function WriterCard({ writer }: { writer: PublicWriterCard }) {
                 <Badge variant="success" className="text-[10px]">
                   <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                   Verified
+                </Badge>
+              ) : null}
+              {(writer.review_count ?? 0) > 0 && writer.average_rating != null ? (
+                <Badge variant="outline" className="text-[10px]">
+                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                  {writer.average_rating.toFixed(1)} ({writer.review_count})
                 </Badge>
               ) : null}
             </div>

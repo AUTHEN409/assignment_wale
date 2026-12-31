@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { PublicLayout } from "@/components/layouts/public-layout";
+import { WriterReviewsSection } from "@/components/reviews/writer-reviews-section";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -429,6 +430,8 @@ export default function PublicWriterDetailPage() {
                 </CardContent>
               </Card>
             ) : null}
+
+            <WriterReviewsSection vendorId={writer.vendor_id} />
           </>
         ) : null}
       </div>

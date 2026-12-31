@@ -1329,3 +1329,37 @@ Corrected financial analytics accuracy in `backend/app/services/analytics.py` wi
 ### Remaining Limitations
 - Live PostgreSQL, Redis, S3, ClamAV, and `terraform validate` remain externally blocked until staging infrastructure is available.
 - No Git operations were performed. Phase 14 has not been started.
+
+---
+
+## Phase 14 — Reviews & Ratings, Production Landing Page, Announcements UI & Browser E2E
+
+### Summary
+Implemented Phase 14 as one unified phase:
+1. **Verified Reviews & Ratings:** Migration `0016_phase14_reviews_and_ratings`, `OrderReview` model (`UNIQUE(order_id)`, `CHECK rating BETWEEN 1 AND 5`), `POST /orders/{order_id}/review`, **7-day editing window** via `PATCH /orders/{order_id}/review`, single vendor reply, Phase 12 moderation reuse (`ORDER_REVIEW` + `AdminAuditEvent` with mandatory reason), bulk N+1-free rating aggregation on `/writers` and `/writers/{vendor_id}`, and plain-text anonymized public display.
+2. **Production Public Landing Page:** Replaced `frontend/src/app/page.tsx` and removed remaining Phase 1 placeholder text from `public-layout.tsx`, `site.ts`, and `layout.tsx`. Communicates real Indore service area, Hindi & English matching, manual payment verification, and verified-order reviews with zero fabricated stats, ratings, testimonials, or certifications.
+3. **Client/Vendor/Public Announcements UI:** Added reusable dismissible `<AnnouncementsBanner />` wired to existing `GET /api/v1/announcements` on `/`, Client portal, and Vendor portal.
+4. **Playwright Browser E2E Suite:** Added `@playwright/test`, `frontend/playwright.config.ts`, `frontend/e2e/marketplace-journeys.spec.ts`, and isolated temp-file SQLite server `backend/scripts/e2e_server.py`. Executed in real headless Chromium.
+
+### Exact Files Created / Modified
+- **Backend created:** `backend/app/models/review.py`, `backend/alembic/versions/0016_phase14_reviews_and_ratings.py`, `backend/app/schemas/review.py`, `backend/app/services/reviews.py`, `backend/app/api/v1/endpoints/reviews.py`, `backend/tests/test_phase14_reviews.py`, `backend/scripts/e2e_server.py`
+- **Backend modified:** `backend/app/models/__init__.py`, `backend/app/models/admin_ops.py`, `backend/app/schemas/admin_ops.py`, `backend/app/api/v1/endpoints/admin_ops.py`, `backend/app/api/v1/router.py`, `backend/app/schemas/writers.py`, `backend/app/api/v1/endpoints/writers.py`
+- **Frontend created:** `frontend/src/lib/api/reviews.ts`, `frontend/src/lib/api/reviews.test.ts`, `frontend/src/components/shared/announcements-banner.tsx`, `frontend/src/components/reviews/order-review-card.tsx`, `frontend/src/components/reviews/writer-reviews-section.tsx`, `frontend/playwright.config.ts`, `frontend/e2e/marketplace-journeys.spec.ts`
+- **Frontend modified:** `frontend/src/app/page.tsx`, `frontend/src/app/layout.tsx`, `frontend/src/config/site.ts`, `frontend/src/components/layouts/public-layout.tsx`, `frontend/src/components/profiles/profile-shell.tsx`, `frontend/src/components/writers/writer-card.tsx`, `frontend/src/lib/api/writers.ts`, `frontend/src/app/client/orders/[order_id]/page.tsx`, `frontend/src/app/vendor/orders/[order_id]/page.tsx`, `frontend/src/app/writers/[vendor_id]/page.tsx`, `frontend/src/app/admin/moderation/page.tsx`, `frontend/package.json`, `frontend/package-lock.json`
+- **Docs updated:** `docs/API_DOCUMENTATION.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Alembic:** `alembic heads` → `0016_phase14_reviews_and_ratings (head)`
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`79 passed, 2 skipped, 1 warning in 66.23s (0:01:06)`** (`2` skipped: `test_phase11_postgres_integration.py` awaiting `TEST_POSTGRES_URL`)
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Unit Tests:** `npm run test` → **`14 passed (14)` files / `29 passed (29)` tests** (`4.91s`)
+- **Frontend Build:** `npm run build` → **`45/45` static pages generated**, exit `0`
+- **Playwright Browser E2E (real headless Chromium):** `npx playwright test` → **`2 passed (50.6s)`**
+
+### Remaining Manual Validation Requirements
+- Live PostgreSQL migration (`0001`→`0016`) and concurrent two-session row-locking tests (`TEST_POSTGRES_URL`).
+- Live Redis, AWS S3, ClamAV (`clamd`), `terraform validate`, and RDS PITR backup/restore drill in staging.
+- No Git operations were performed. Phase 15 has not been started.

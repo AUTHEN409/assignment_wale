@@ -99,7 +99,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
           <div className="space-y-1">
             <BrandLogo />
             <p className="text-xs text-muted-foreground">
-              Phase 1 Foundation &amp; Design System — No live marketplace transactions enabled.
+              Indore, Madhya Pradesh · Hindi &amp; English Support · Admin-Verified Manual Payments
             </p>
           </div>
           <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">

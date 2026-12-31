@@ -7,6 +7,7 @@ import { ArrowLeft, CheckCircle2 } from "lucide-react";
 
 import { OrderChatPanel } from "@/components/chat/order-chat-panel";
 import { ClientOrderRefundSection } from "@/components/orders/client-order-refund-section";
+import { OrderReviewCard } from "@/components/reviews/order-review-card";
 import { ManualPaymentPanel } from "@/components/payments/manual-payment-panel";
 import { OrderStatusBadge } from "@/components/orders/order-status-badge";
 import { OrderTimeline } from "@/components/orders/order-timeline";
@@ -369,6 +370,8 @@ export default function ClientOrderDetailPage() {
           />
 
           <OrderChatPanel orderId={order.id} role="CLIENT" />
+
+          <OrderReviewCard orderId={order.id} orderStatus={order.status} viewerRole="CLIENT" />
 
           {order.status !== "COMPLETED" && order.status !== "CANCELLED" ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

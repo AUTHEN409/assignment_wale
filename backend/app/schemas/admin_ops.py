@@ -77,7 +77,15 @@ class AdminClientDirectoryItem(BaseModel):
 
 
 class ModerationReportCreateRequest(BaseModel):
-    entity_type: Literal["USER", "VENDOR_PROFILE", "PORTFOLIO_ITEM", "MEDIA_FILE", "ORDER", "OTHER"]
+    entity_type: Literal[
+        "USER",
+        "VENDOR_PROFILE",
+        "PORTFOLIO_ITEM",
+        "MEDIA_FILE",
+        "ORDER",
+        "ORDER_REVIEW",
+        "OTHER",
+    ]
     entity_id: str = Field(..., min_length=1, max_length=64)
     reason: str = Field(..., min_length=5, max_length=240)
     description: str | None = Field(default=None, max_length=2000)

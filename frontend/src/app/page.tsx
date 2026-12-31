@@ -1,162 +1,243 @@
 import Link from "next/link";
-import { ArrowRight, Code2, Layers, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Languages,
+  MapPin,
+  MessageSquareLock,
+  ShieldCheck,
+  Wallet,
+} from "lucide-react";
 
 import { PublicLayout } from "@/components/layouts/public-layout";
-import { DesignSystemShowcase } from "@/components/shared/design-system-showcase";
-import { SystemStatusCard } from "@/components/shared/system-status";
+import { AnnouncementsBanner } from "@/components/shared/announcements-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-const portals = [
+const workflowSteps = [
   {
-    href: "/client",
-    title: "Client Portal",
-    description: "Placeholder workspace for students commissioning academic services.",
-    badge: "Client",
+    step: "01",
+    title: "Browse Verified Writers",
+    description:
+      "Search academic-support writers by subject, work mode (digital or handwritten), availability, and language (Hindi or English).",
   },
   {
-    href: "/vendor",
-    title: "Vendor Portal",
-    description: "Placeholder workspace for verified tutors, editors, and specialists.",
-    badge: "Vendor",
+    step: "02",
+    title: "Request a Quotation",
+    description:
+      "Share your requirements, deadline, Indore service address, and required writing language to receive a transparent quote.",
   },
   {
-    href: "/admin",
-    title: "Admin Portal",
-    description: "Placeholder workspace for moderation, disputes, and platform governance.",
-    badge: "Admin",
+    step: "03",
+    title: "Pay Manually & Track",
+    description:
+      "All payments go directly to the platform via configured manual methods (UPI, bank transfer, or cash) and are independently verified by an admin.",
+  },
+  {
+    step: "04",
+    title: "Deliver, Chat & Review",
+    description:
+      "Collaborate inside order-linked private channels, review delivered work, and leave a verified rating after completion.",
+  },
+];
+
+const features = [
+  {
+    icon: MapPin,
+    title: "Indore Service Area",
+    description:
+      "Operations are currently focused on Indore, Madhya Pradesh, with server-side service-area validation for quotation requests.",
+  },
+  {
+    icon: Languages,
+    title: "Hindi & English Matching",
+    description:
+      "Every new assignment specifies Hindi or English and is matched only to writers who configure that supported language.",
+  },
+  {
+    icon: Wallet,
+    title: "Admin-Verified Manual Payments",
+    description:
+      "No unverified automatic charges. Clients pay the platform manually and submit proof; only admin verification marks a payment received.",
+  },
+  {
+    icon: MessageSquareLock,
+    title: "Protected Order Messaging",
+    description:
+      "Each order provides isolated group and private admin channels with validated file uploads and strict role-based access control.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Double-Entry Accounting",
+    description:
+      "Verified payments, platform commissions, writer payouts, and manual refunds are tracked in an immutable double-entry ledger.",
+  },
+  {
+    icon: CheckCircle2,
+    title: "Verified-Order Reviews",
+    description:
+      "Ratings appear only from clients who completed an order. No fabricated testimonials, fake stars, or placeholder scores.",
   },
 ];
 
 export default function HomePage() {
   return (
     <PublicLayout>
-      {/* Hero */}
       <section className="border-b border-border bg-card">
         <div className="container py-14 sm:py-20">
           <div className="max-w-3xl space-y-6">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="lime">Phase 1 Foundation</Badge>
-              <Badge variant="outline" className="font-mono">
-                Next.js + FastAPI + PostgreSQL
-              </Badge>
+              <Badge variant="lime">Indore, Madhya Pradesh</Badge>
+              <Badge variant="outline">Hindi &amp; English Support</Badge>
+              <Badge variant="outline">Manual Payment Verification</Badge>
             </div>
 
             <h1 className="text-4xl font-extrabold tracking-tight text-foreground sm:text-5xl">
-              Youth-Focused Academic Marketplace{" "}
-              <span className="text-primary">Foundation</span>
+              Transparent academic-support workflows for{" "}
+              <span className="text-primary">students and writers</span>
             </h1>
 
             <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-              A clean, scalable monorepo scaffold with a reusable Deep Navy, Electric Purple, and
-              Lime design system, role-ready portal layouts, and a hardened FastAPI health
-              integration. No marketplace business modules are implemented yet.
+              Assignment Wale connects clients in Indore with writers for tutoring, editing,
+              proofreading, formatting, typing, and transcription — backed by explicit quotations,
+              order-linked chat, admin-verified manual payments, and completed-order reviews.
             </p>
 
             <div className="flex flex-wrap gap-3 pt-1">
               <Button variant="lime" size="lg" asChild>
-                <Link href="/client">
-                  Explore Portal Shells
+                <Link href="/writers">
+                  Find Writers
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </Button>
               <Button variant="outline" size="lg" asChild>
-                <Link href="/login">Preview Auth Layout</Link>
+                <Link href="/register">Create Account</Link>
+              </Button>
+              <Button variant="ghost" size="lg" asChild>
+                <Link href="/login">Sign In</Link>
               </Button>
             </div>
           </div>
         </div>
       </section>
 
-      <div className="container space-y-12 py-12">
-        {/* Live Frontend-Backend Health Check */}
-        <section className="space-y-4">
+      <div className="container space-y-14 py-12">
+        <AnnouncementsBanner />
+
+        <section className="space-y-6">
           <div className="space-y-1">
-            <h2 className="text-xl font-bold tracking-tight">System Connectivity</h2>
+            <h2 className="text-2xl font-bold tracking-tight">How It Works</h2>
             <p className="text-sm text-muted-foreground">
-              Live check against the FastAPI health endpoint via the centralized frontend API
-              client.
+              Four clear steps from quotation to verified completion.
             </p>
           </div>
-          <SystemStatusCard />
-        </section>
-
-        {/* Architecture Pillars */}
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Card>
-            <CardHeader>
-              <Layers className="mb-2 h-5 w-5 text-primary" aria-hidden="true" />
-              <CardTitle className="text-base">Reusable UI System</CardTitle>
-              <CardDescription>
-                Shared Radix &amp; Tailwind primitives with dark and light themes built on semantic
-                CSS variables.
-              </CardDescription>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader>
-              <ShieldCheck className="mb-2 h-5 w-5 text-accent" aria-hidden="true" />
-              <CardTitle className="text-base">Security Baseline</CardTitle>
-              <CardDescription>
-                Environment-only configuration, strict CORS allowlist, security headers, and safe
-                error envelopes.
-              </CardDescription>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader>
-              <Code2 className="mb-2 h-5 w-5 text-primary" aria-hidden="true" />
-              <CardTitle className="text-base">Strict Type Safety</CardTitle>
-              <CardDescription>
-                Strict TypeScript on the frontend paired with Pydantic v2 validation and SQLAlchemy
-                2.x setup on the backend.
-              </CardDescription>
-            </CardHeader>
-          </Card>
-        </section>
-
-        {/* Portal Placeholders */}
-        <section className="space-y-4">
-          <div className="space-y-1">
-            <h2 className="text-xl font-bold tracking-tight">Role Portal Shells</h2>
-            <p className="text-sm text-muted-foreground">
-              All three portals share a single responsive DashboardLayout component.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {portals.map((portal) => (
-              <Card key={portal.href} className="flex flex-col justify-between">
-                <CardHeader>
-                  <Badge variant="secondary" className="w-fit">
-                    {portal.badge}
-                  </Badge>
-                  <CardTitle className="pt-2 text-lg">{portal.title}</CardTitle>
-                  <CardDescription>{portal.description}</CardDescription>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {workflowSteps.map((item) => (
+              <Card key={item.step}>
+                <CardHeader className="space-y-2">
+                  <span className="font-mono text-xs font-semibold text-primary">
+                    STEP {item.step}
+                  </span>
+                  <CardTitle className="text-base">{item.title}</CardTitle>
+                  <CardDescription className="text-sm leading-relaxed">
+                    {item.description}
+                  </CardDescription>
                 </CardHeader>
-                <CardContent>
-                  <Button variant="outline" size="sm" asChild className="w-full">
-                    <Link href={portal.href}>
-                      Open Placeholder
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </Button>
-                </CardContent>
               </Card>
             ))}
           </div>
         </section>
 
-        {/* Interactive Design System Showcase */}
-        <section className="space-y-4">
+        <section className="space-y-6">
           <div className="space-y-1">
-            <h2 className="text-xl font-bold tracking-tight">Design System Showcase</h2>
+            <h2 className="text-2xl font-bold tracking-tight">Platform Safeguards</h2>
             <p className="text-sm text-muted-foreground">
-              Toggle light and dark themes in the header to inspect contrast and tokens across all
-              Phase 1 primitives.
+              Built around explicit backend authorization, manual payment verification, and
+              language matching.
             </p>
           </div>
-          <DesignSystemShowcase />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {features.map((feat) => {
+              const Icon = feat.icon;
+              return (
+                <Card key={feat.title}>
+                  <CardHeader>
+                    <Icon className="mb-2 h-5 w-5 text-primary" aria-hidden="true" />
+                    <CardTitle className="text-base">{feat.title}</CardTitle>
+                    <CardDescription className="leading-relaxed">
+                      {feat.description}
+                    </CardDescription>
+                  </CardHeader>
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Card>
+            <CardHeader>
+              <Badge variant="outline" className="w-fit">
+                For Clients
+              </Badge>
+              <CardTitle className="pt-2 text-lg">Client Portal</CardTitle>
+              <CardDescription>
+                Request quotes, track orders, submit manual payment references, request refunds, and
+                review completed orders.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/client">
+                  Open Client Portal
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <Badge variant="outline" className="w-fit">
+                For Writers
+              </Badge>
+              <CardTitle className="pt-2 text-lg">Writer Portal</CardTitle>
+              <CardDescription>
+                Manage your profile, Hindi/English languages, pricing, workload capacity, active
+                orders, and payout history.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/vendor">
+                  Open Writer Portal
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <Badge variant="outline" className="w-fit">
+                Operations
+              </Badge>
+              <CardTitle className="pt-2 text-lg">Admin Portal</CardTitle>
+              <CardDescription>
+                Verify writers and manual payments, manage payouts, refunds, moderation reports, and
+                platform analytics.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/admin">
+                  Open Admin Portal
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
         </section>
       </div>
     </PublicLayout>

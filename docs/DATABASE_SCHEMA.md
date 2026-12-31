@@ -210,3 +210,17 @@ Reversible Alembic migration revising `0014_phase12_admin_ops` (using `op.batch_
 - **`orders.writing_language`**: `String(24)`, nullable, indexed.
 - Historical pre-Phase-13 records are intentionally left `NULL` (reported as `UNSPECIFIED` in analytics) rather than arbitrarily backfilled.
 - Reuses existing **`vendor_languages`** table for writer supported languages (`Hindi` / `English`).
+
+
+---
+
+## Phase 14 — Verified Reviews & Ratings (`0016_phase14_reviews_and_ratings`)
+
+Reversible Alembic migration revising `0015_phase13_writing_language`:
+
+- **`order_reviews`**:
+  - `id` (UUID PK), `order_id` (`UNIQUE` FK → `orders.id`, `RESTRICT`), `client_user_id` (FK → `users.id`, `RESTRICT`), `vendor_profile_id` (FK → `vendor_profiles.id`, `RESTRICT`).
+  - `rating` (`SmallInteger`, `CHECK rating >= 1 AND rating <= 5`).
+  - `comment` (`Text`, nullable), `vendor_reply` (`Text`, nullable), `vendor_replied_at` (`DateTime(tz)`).
+  - Moderation fields: `is_hidden` (`Boolean`, default `false`), `moderation_reason` (`Text`, nullable), `moderated_by_user_id` (FK → `users.id`, `SET NULL`), `moderated_at` (`DateTime(tz)`).
+  - Indexes: `ix_order_reviews_order_id` (unique), `ix_order_reviews_client_user_id`, `ix_order_reviews_vendor_profile_id`, `ix_order_reviews_created_at`, `ix_order_reviews_vendor_hidden_created` (`(vendor_profile_id, is_hidden, created_at)`).

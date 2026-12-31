@@ -45,6 +45,7 @@ from app.services.capacity import (
     compute_availability_label,
     get_bulk_active_order_counts,
 )
+from app.services.reviews import get_bulk_writer_ratings
 from app.services.storage import get_storage_backend
 
 router = APIRouter(prefix="/writers", tags=["Writer Marketplace"])
@@ -136,6 +137,8 @@ def _to_public_card(
     public_media_ids: set[uuid.UUID],
     api_prefix: str,
     active_order_count: int = 0,
+    average_rating: float | None = None,
+    review_count: int = 0,
 ) -> PublicWriterCard:
     sections = _effective_sections(profile)
     is_verified, ver_status = _verification_badge_status(profile)
@@ -225,6 +228,8 @@ def _to_public_card(
         can_accept_new_orders=can_accept,
         is_verified=is_verified,
         verification_status=ver_status,
+        average_rating=average_rating,
+        review_count=review_count,
         portfolio_previews=public_portfolio,
         sample_previews=public_samples,
         joined_at=profile.created_at,
@@ -528,12 +533,15 @@ def list_public_writers(
         active_counts = get_bulk_active_order_counts(db, [p.id for p in page_rows])
 
     public_media_ids = _collect_public_media_ids(db, page_rows)
+    ratings_map = get_bulk_writer_ratings(db, [p.id for p in page_rows])
     items = [
         _to_public_card(
             profile,
             public_media_ids=public_media_ids,
             api_prefix=settings.api_v1_prefix,
             active_order_count=active_counts.get(profile.id, 0),
+            average_rating=ratings_map.get(profile.id, (None, 0))[0],
+            review_count=ratings_map.get(profile.id, (None, 0))[1],
         )
         for profile in page_rows
     ]
@@ -629,6 +637,7 @@ def get_public_writer_detail(
 
     detail_counts = get_bulk_active_order_counts(db, [profile.id])
     detail_active = detail_counts.get(profile.id, 0)
+    detail_ratings = get_bulk_writer_ratings(db, [profile.id]).get(profile.id, (None, 0))
     detail_avail_label = compute_availability_label(
         active_order_count=detail_active,
         is_writer_available=profile.is_available,
@@ -648,6 +657,8 @@ def get_public_writer_detail(
         country=profile.country,
         state=profile.state,
         city=profile.city,
+        average_rating=detail_ratings[0],
+        review_count=detail_ratings[1],
         total_experience_years=profile.total_experience_years if sections["experience"] else None,
         experience_description=profile.experience_description if sections["experience"] else None,
         work_history=profile.work_history if sections["experience"] else None,

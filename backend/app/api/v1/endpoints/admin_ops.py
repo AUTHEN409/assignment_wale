@@ -44,6 +44,7 @@ from app.models.profile import (
     VendorProfileStatus,
     VisibilityScope,
 )
+from app.models.review import OrderReview
 from app.schemas.admin_ops import (
     AdminAuditEventResponse,
     AdminClientDirectoryItem,
@@ -512,6 +513,13 @@ def review_admin_moderation_report(
                 media = db.get(MediaFile, target_uuid)
                 if media is not None:
                     media.visibility = VisibilityScope.PRIVATE.value
+            elif report.entity_type == "ORDER_REVIEW":
+                rev = db.get(OrderReview, target_uuid)
+                if rev is not None:
+                    rev.is_hidden = True
+                    rev.moderation_reason = payload.admin_notes.strip()
+                    rev.moderated_by_user_id = ctx.user.id
+                    rev.moderated_at = datetime.now(UTC)
         except ValueError:
             pass
 

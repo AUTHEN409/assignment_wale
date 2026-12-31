@@ -80,6 +80,8 @@ class PublicWriterCard(BaseModel):
     can_accept_new_orders: bool = True
     is_verified: bool
     verification_status: str
+    average_rating: float | None = None
+    review_count: int = 0
     portfolio_previews: list[PublicPortfolioPreview] = Field(default_factory=list)
     sample_previews: list[PublicSamplePreview] = Field(default_factory=list)
     joined_at: datetime
@@ -103,6 +105,8 @@ class PublicWriterDetail(BaseModel):
     verification_status: str
     availability_label: AvailabilityLabel = "AVAILABLE"
     can_accept_new_orders: bool = True
+    average_rating: float | None = None
+    review_count: int = 0
     visible_sections: dict[str, bool] = Field(default_factory=dict)
     educations: list[PublicEducationItem] = Field(default_factory=list)
     subjects: list[PublicSubjectItem] = Field(default_factory=list)

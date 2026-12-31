@@ -21,6 +21,7 @@ from app.api.v1.endpoints import (
     portals,
     pricing,
     quotations,
+    reviews,
     vendor_profile,
     writers,
 )
@@ -47,3 +48,4 @@ api_v1_router.include_router(accounting.router)
 api_v1_router.include_router(notifications.router)
 api_v1_router.include_router(admin_ops.router)
 api_v1_router.include_router(analytics.router)
+api_v1_router.include_router(reviews.router)
