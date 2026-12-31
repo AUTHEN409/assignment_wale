@@ -199,6 +199,20 @@ def get_current_auth_context(
     return AuthContext(user=user, session=auth_session, roles=roles)
 
 
+def get_optional_auth_context(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthContext | None:
+    """Return AuthContext when a valid session/token is present, otherwise None."""
+    try:
+        return get_current_auth_context(request=request, db=db, settings=settings)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            return None
+        raise
+
+
 def require_roles(*allowed_roles: str) -> Callable[..., AuthContext]:
     """Dependency factory enforcing RBAC against authoritative backend roles."""
     allowed = set(allowed_roles)

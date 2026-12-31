@@ -6,24 +6,16 @@ import { ProfileShell } from "@/components/profiles/profile-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  fetchAdminFinanceSummary,
-  fetchAdminRefunds,
-  type AdminFinanceSummary,
-  type ManualRefund,
-} from "@/lib/api/accounting";
-import { apiRequest } from "@/lib/api/client";
+import { fetchAdminFinanceSummary, type AdminFinanceSummary } from "@/lib/api/accounting";
+import { fetchAdminOverview, type AdminOverview } from "@/lib/api/admin-ops";
 
 function getErrMsg(reason: unknown, fallback: string) {
   return reason instanceof Error ? reason.message : fallback;
 }
 
 export default function AdminPortalPage() {
+  const [overview, setOverview] = React.useState<AdminOverview | null>(null);
   const [finance, setFinance] = React.useState<AdminFinanceSummary | null>(null);
-  const [refunds, setRefunds] = React.useState<ManualRefund[] | null>(null);
-  const [pendingVerifications, setPendingVerifications] = React.useState<number | null>(null);
-  const [pendingPayments, setPendingPayments] = React.useState<number | null>(null);
-  const [activeDisputes, setActiveDisputes] = React.useState<number | null>(null);
   const [widgetErrors, setWidgetErrors] = React.useState<string[]>([]);
   const [loading, setLoading] = React.useState(true);
 
@@ -31,60 +23,25 @@ export default function AdminPortalPage() {
     let active = true;
     async function load() {
       setLoading(true);
-      const [fRes, rRes, vRes, pRes, oRes] = await Promise.allSettled([
+      const [oRes, fRes] = await Promise.allSettled([
+        fetchAdminOverview(),
         fetchAdminFinanceSummary(),
-        fetchAdminRefunds(),
-        apiRequest<{ total?: number; items?: unknown[] }>(
-          "/admin/vendor-verifications?status=SUBMITTED&page=1&page_size=1",
-        ),
-        apiRequest<{ total?: number; items?: unknown[] }>(
-          "/admin/payments?status=SUBMITTED&page=1&page_size=1",
-        ),
-        apiRequest<{ total?: number; items?: unknown[] }>(
-          "/admin/orders?status=DISPUTED&page=1&page_size=1",
-        ),
       ]);
       if (!active) return;
 
       const errors: string[] = [];
-
+      if (oRes.status === "fulfilled") {
+        setOverview(oRes.value);
+      } else {
+        setOverview(null);
+        errors.push(`Overview: ${getErrMsg(oRes.reason, "Failed to load platform overview.")}`);
+      }
       if (fRes.status === "fulfilled") {
         setFinance(fRes.value);
       } else {
         setFinance(null);
-        errors.push(`Finance summary: ${getErrMsg(fRes.reason, "Failed to load finance summary.")}`);
+        errors.push(`Finance: ${getErrMsg(fRes.reason, "Failed to load finance summary.")}`);
       }
-
-      if (rRes.status === "fulfilled") {
-        setRefunds(Array.isArray(rRes.value) ? rRes.value : []);
-      } else {
-        setRefunds(null);
-        errors.push(`Refunds: ${getErrMsg(rRes.reason, "Failed to load refunds.")}`);
-      }
-
-      if (vRes.status === "fulfilled") {
-        setPendingVerifications(Number(vRes.value.total ?? vRes.value.items?.length ?? 0));
-      } else {
-        setPendingVerifications(null);
-        errors.push(
-          `Verifications: ${getErrMsg(vRes.reason, "Failed to load pending verifications.")}`,
-        );
-      }
-
-      if (pRes.status === "fulfilled") {
-        setPendingPayments(Number(pRes.value.total ?? pRes.value.items?.length ?? 0));
-      } else {
-        setPendingPayments(null);
-        errors.push(`Payments: ${getErrMsg(pRes.reason, "Failed to load pending payments.")}`);
-      }
-
-      if (oRes.status === "fulfilled") {
-        setActiveDisputes(Number(oRes.value.total ?? oRes.value.items?.length ?? 0));
-      } else {
-        setActiveDisputes(null);
-        errors.push(`Disputes: ${getErrMsg(oRes.reason, "Failed to load active disputes.")}`);
-      }
-
       setWidgetErrors(errors);
       setLoading(false);
     }
@@ -94,15 +51,8 @@ export default function AdminPortalPage() {
     };
   }, []);
 
-  const unverifiedDestRefunds =
-    refunds === null
-      ? null
-      : refunds.filter((r) => r.status === "REQUESTED" && !r.destination_verified).length;
-  const pendingRefunds =
-    refunds === null ? null : refunds.filter((r) => ["REQUESTED", "APPROVED"].includes(r.status)).length;
-
   return (
-    <ProfileShell portal="admin" pageTitle="Admin Dashboard">
+    <ProfileShell portal="admin" pageTitle="Admin Control Center">
       {widgetErrors.length > 0 ? (
         <div
           role="alert"
@@ -117,59 +67,85 @@ export default function AdminPortalPage() {
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-3">
-        <Button asChild>
-          <Link href="/admin/verifications">Vendor Verifications</Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link href="/admin/payments">Manual Payments</Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link href="/admin/finance">Finance &amp; Ledger</Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link href="/admin/orders">Orders &amp; Disputes</Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link href="/admin/service-areas">Service Areas</Link>
-        </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild size="sm"><Link href="/admin/users">Users &amp; Clients</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href="/admin/verifications">Verifications</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href="/admin/orders">Orders &amp; Disputes</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href="/admin/payments">Payments</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href="/admin/finance">Finance</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href="/admin/moderation">Moderation</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href="/admin/settings">Settings</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link href="/admin/audit-logs">Audit Logs</Link></Button>
       </div>
 
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading platform operations overview...</p>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <CardHeader className="pb-2">
-                <CardDescription>Pending Vendor Verifications</CardDescription>
-                <CardTitle className="text-2xl">{pendingVerifications ?? "—"}</CardTitle>
+                <CardDescription>Total Users (Active / Suspended)</CardDescription>
+                <CardTitle className="text-2xl">
+                  {overview ? `${overview.total_users}` : "—"}
+                </CardTitle>
+                {overview ? (
+                  <p className="text-xs text-muted-foreground">
+                    {overview.active_users} active · {overview.suspended_users} suspended
+                  </p>
+                ) : null}
               </CardHeader>
             </Card>
             <Card>
               <CardHeader className="pb-2">
-                <CardDescription>Pending Manual Payments</CardDescription>
-                <CardTitle className="text-2xl">{pendingPayments ?? "—"}</CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Active Disputes</CardDescription>
-                <CardTitle className="text-2xl">{activeDisputes ?? "—"}</CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Unverified Refund Destinations</CardDescription>
-                <CardTitle className="text-2xl text-amber-600 dark:text-amber-400">
-                  {unverifiedDestRefunds ?? "—"}
+                <CardDescription>Clients / Vendors</CardDescription>
+                <CardTitle className="text-2xl">
+                  {overview ? `${overview.total_clients} / ${overview.total_vendors}` : "—"}
                 </CardTitle>
               </CardHeader>
             </Card>
             <Card>
               <CardHeader className="pb-2">
-                <CardDescription>Pending Refunds</CardDescription>
-                <CardTitle className="text-2xl">{pendingRefunds ?? "—"}</CardTitle>
+                <CardDescription>Pending Verifications</CardDescription>
+                <CardTitle className="text-2xl">
+                  {overview ? overview.pending_vendor_verifications : "—"}
+                </CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Open Moderation Reports</CardDescription>
+                <CardTitle className="text-2xl text-amber-600 dark:text-amber-400">
+                  {overview ? overview.open_moderation_reports : "—"}
+                </CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Total Orders</CardDescription>
+                <CardTitle className="text-2xl">{overview ? overview.total_orders : "—"}</CardTitle>
+                {overview ? (
+                  <p className="text-xs text-muted-foreground">
+                    {overview.active_orders} active · {overview.completed_orders} completed ·{" "}
+                    {overview.cancelled_orders} cancelled
+                  </p>
+                ) : null}
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Active Disputes</CardDescription>
+                <CardTitle className="text-2xl">
+                  {overview ? overview.disputed_orders : "—"}
+                </CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Pending Payments / Refunds</CardDescription>
+                <CardTitle className="text-2xl">
+                  {overview ? `${overview.pending_payments} / ${overview.pending_refunds}` : "—"}
+                </CardTitle>
               </CardHeader>
             </Card>
             <Card>
@@ -192,9 +168,7 @@ export default function AdminPortalPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Finance Snapshot</CardTitle>
-                <CardDescription>
-                  Verified platform revenue, commission, writer payables, and recoverable balances.
-                </CardDescription>
+                <CardDescription>Verified revenue, commission, payables, and receivables.</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
@@ -224,6 +198,29 @@ export default function AdminPortalPage() {
               </CardContent>
             </Card>
           ) : null}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Recent Administrative Activity</CardTitle>
+              <CardDescription>Latest append-only admin audit events.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              {!overview || overview.recent_admin_activity.length === 0 ? (
+                <p className="text-muted-foreground">No administrative activity recorded yet.</p>
+              ) : (
+                overview.recent_admin_activity.map((ev) => (
+                  <div key={ev.id} className="flex flex-wrap justify-between gap-2 border-b pb-2 last:border-0">
+                    <span>
+                      <strong>{ev.action}</strong> ({ev.entity_type}) — {ev.reason ?? "—"}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {new Date(ev.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
         </>
       )}
     </ProfileShell>

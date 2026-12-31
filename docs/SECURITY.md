@@ -158,3 +158,19 @@
 - Every upload route (`chat.py`, `client_profile.py`, `vendor_profile.py`, `media.py`, `manual_payments.py`) now enforces `scan_upload_or_reject()` before `storage.save()`.
 - `INFECTED` returns HTTP `422`; `SCAN_FAILED` returns HTTP `503`; `PENDING_SCAN` is rejected with HTTP `503` in production or whenever `MALWARE_SCAN_ENABLED=true`.
 - `ClamAVSocketScanner` reads fragmented TCP responses up to `64 KB` until NUL/newline terminator; incomplete/interrupted responses never classify as `CLEAN`.
+
+
+---
+
+## Phase 12 — Admin Control Center Security Controls
+- **Self-Lockout Prevention:** Admins cannot remove their own `ADMIN` role (`portals.py`) or deactivate their own account (`admin_ops.py`, HTTP `400` + `USER_SELF_DEACTIVATE_BLOCKED` audit event).
+- **Non-Secret Settings Allowlist:** `PUT /api/v1/admin/settings/{key}` accepts only `maintenance_mode`, `notifications_config`, `feature_flags`, and `support_contact` — secrets, credentials, and env vars are rejected with HTTP `422`.
+- **Immutable Audit Trail:** `admin_audit_events` exposes read-only `GET /api/v1/admin/audit-logs` with zero edit/delete endpoints.
+- **Non-Destructive Moderation:** `HIDE_CONTENT` toggles visibility to `PRIVATE` rather than hard-deleting user-generated records.
+
+
+### Phase 12 Targeted Security Corrections
+- **Announcement Audience Isolation:** `GET /api/v1/announcements` uses `get_optional_auth_context()`: unauthenticated visitors receive `ALL` only; `CLIENT` receives `ALL`/`CLIENTS`; `VENDOR` receives `ALL`/`VENDORS`; `ADMIN` receives all active announcements. Inactive announcements are never exposed publicly.
+- **Last-Admin Lockout Protection:** `PATCH /api/v1/admin/users/{user_id}/status` blocks self-deactivation (`400`) and locks active `ADMIN` rows (`SELECT ... FOR UPDATE` on PostgreSQL) to reject suspending the last active administrator (`409` + `LAST_ADMIN_DEACTIVATE_BLOCKED` audit event).
+- **ORM-Level Audit Log Append-Only Enforcement:** SQLAlchemy `before_update` and `before_delete` listeners on `AdminAuditEvent` raise `ValueError` on attempted ORM modification/deletion (works on both PostgreSQL and SQLite). This is application/ORM-level protection — not cryptographic or DB-superuser-proof immutability.
+- **Strict Validation:** `ModerationReportReviewRequest.action_taken` restricted to `Literal["NO_ACTION", "HIDE_CONTENT", "WARN_USER", "SUSPEND_USER"] | None`. `PlatformSettingUpdateRequest.value_json` rejects secret-like keys (`password`, `secret`, `token`, `api_key`, `credential`, `private_key`).

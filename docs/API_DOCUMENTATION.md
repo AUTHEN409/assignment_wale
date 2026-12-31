@@ -214,3 +214,23 @@ All mutations require `X-CSRF-Token` and HttpOnly session cookies. Unauthorized 
 
 ### Admin Finance Writer Balance Selector
 - `GET /api/v1/admin/finance/writer-balances?search=...` *(ADMIN only)* — Returns `vendor_profile_id`, `display_name`, `available_payable_balance`, and `outstanding_recoverable_balance`. Private payout account details (`upi_id`, `account_number`, `ifsc_code`) are excluded.
+
+
+---
+
+## Phase 12 — Admin Control Center & Platform Operations
+
+All `/api/v1/admin/*` routes strictly require `ADMIN` role and double-submit CSRF on mutations.
+
+- `GET /api/v1/admin/overview` — Live user, client/vendor, order, dispute, payment, refund, moderation, and recent admin activity counts.
+- `GET /api/v1/admin/users?search=&role=&is_active=&page=&page_size=` — Paginated user directory with bulk role lookup.
+- `PATCH /api/v1/admin/users/{user_id}/status` *(CSRF)* — Activate/suspend user with mandatory reason (self-deactivation blocked `400` and audited).
+- `GET /api/v1/admin/clients?search=` — Client directory with profile completion and order counts.
+- `POST /api/v1/admin/vendor-verifications/{vendor_id}/reinstate` *(CSRF)* — Reinstate a suspended vendor profile.
+- `POST /api/v1/reports` *(Authenticated + CSRF)* — Submit a moderation report.
+- `GET /api/v1/admin/moderation/reports?status=` — List moderation reports.
+- `POST /api/v1/admin/moderation/reports/{report_id}/review` *(CSRF)* — Review/resolve/dismiss a report (supports non-destructive `HIDE_CONTENT` for portfolio items and media files).
+- `GET /api/v1/announcements` — List active platform announcements.
+- `POST /api/v1/admin/announcements` *(CSRF)* & `PATCH /api/v1/admin/announcements/{id}/toggle` *(CSRF)* — Publish and toggle announcements.
+- `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/{key}` *(CSRF)* — Allowlisted non-secret operational settings (`maintenance_mode`, `notifications_config`, `feature_flags`, `support_contact`).
+- `GET /api/v1/admin/audit-logs?action=&entity_type=&limit=` — Read-only immutable admin audit trail.

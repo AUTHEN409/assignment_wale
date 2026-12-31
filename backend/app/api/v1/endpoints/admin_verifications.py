@@ -208,3 +208,27 @@ def suspend_vendor_verification(
         reason=payload.reason.strip(),
     )
     return VendorProfileResponse.model_validate(updated, from_attributes=True)
+
+
+@router.post(
+    "/{vendor_id}/reinstate",
+    response_model=VendorProfileResponse,
+    dependencies=[Depends(verify_csrf_token)],
+    summary="Reinstate a suspended vendor profile (ADMIN only)",
+)
+def reinstate_vendor_verification(
+    vendor_id: uuid.UUID,
+    payload: AdminVerificationReasonRequest,
+    ctx: AdminAuth,
+    db: Annotated[Session, Depends(get_db)],
+) -> VendorProfileResponse:
+    profile = _get_vendor_for_admin(db, vendor_id)
+    updated = admin_transition_verification(
+        db,
+        profile=profile,
+        reviewer_user_id=ctx.user.id,
+        action="REINSTATED",
+        new_status=VendorProfileStatus.VERIFIED,
+        reason=payload.reason.strip(),
+    )
+    return VendorProfileResponse.model_validate(updated, from_attributes=True)

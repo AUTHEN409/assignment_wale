@@ -186,3 +186,15 @@ Reversible Alembic migration revising `0012_phase9_recovery_refund_dest`:
   - `read_at` (`DateTime(timezone=True)`, nullable)
   - `created_at` (`DateTime(timezone=True)`, indexed)
   - Composite index: `ix_notifications_user_read_created (user_id, is_read, created_at)`
+
+
+---
+
+## Phase 12 — Admin Control Center (`0014_phase12_admin_ops`)
+
+Reversible Alembic migration revising `0013_phase10_notifications`:
+
+- **`admin_audit_events`**: Append-only administrative action log (`actor_user_id`, `action`, `entity_type`, `entity_id`, `outcome`, `reason`, `metadata_json`, `created_at`).
+- **`moderation_reports`**: Reported content & complaints queue (`reporter_user_id`, `entity_type`, `entity_id`, `reason`, `description`, `status`, `action_taken`, `admin_notes`, `reviewed_by_user_id`, `reviewed_at`).
+- **`platform_announcements`**: Targeted operational notices (`title`, `body`, `target_audience`, `is_active`, `created_by_user_id`).
+- **`platform_settings`**: Allowlisted non-secret operational configuration (`key` PK, `value_json`, `description`, `updated_by_user_id`, `updated_at`).

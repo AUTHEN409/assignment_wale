@@ -1140,3 +1140,67 @@ ClamAV scanning was previously invoked only in `backend/app/api/v1/endpoints/cha
 
 ### Boundaries Confirmed
 - No database migrations modified. No AWS resources provisioned. No Git operations performed. Phase 12 not started.
+
+
+---
+
+## Phase 12 — Admin Control Center & Platform Operations
+
+### Summary
+Implemented the unified Admin Control Center as one phase, reusing all existing Phase 1–11 admin workflows (`admin_verifications`, `admin_orders`, `admin_pricing`, `manual_payments`, `accounting`, `locations`, `portals`) and closing the confirmed gaps in user management, client directory, vendor reinstatement, overview metrics, content moderation, announcements, non-secret settings, and immutable audit logs.
+
+### Migration
+- **`backend/alembic/versions/0014_phase12_admin_ops.py`** (single linear head `0014_phase12_admin_ops`, revising `0013_phase10_notifications`):
+  - `admin_audit_events` (append-only)
+  - `moderation_reports`
+  - `platform_announcements`
+  - `platform_settings`
+
+### Key Files Created / Modified
+- **Backend created:** `backend/app/models/admin_ops.py`, `backend/app/schemas/admin_ops.py`, `backend/app/api/v1/endpoints/admin_ops.py`, `backend/alembic/versions/0014_phase12_admin_ops.py`, `backend/tests/test_phase12_admin_ops.py`
+- **Backend modified:** `backend/app/models/__init__.py`, `backend/app/api/v1/router.py`, `backend/app/api/v1/endpoints/admin_verifications.py` (added `/reinstate`)
+- **Frontend created:** `frontend/src/lib/api/admin-ops.ts`, `frontend/src/lib/api/admin-ops.test.ts`, `frontend/src/app/admin/users/page.tsx`, `frontend/src/app/admin/moderation/page.tsx`, `frontend/src/app/admin/settings/page.tsx`, `frontend/src/app/admin/audit-logs/page.tsx`
+- **Frontend modified:** `frontend/src/app/admin/page.tsx`, `frontend/src/components/profiles/profile-shell.tsx`
+- **Documentation:** `docs/API_DOCUMENTATION.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Alembic:** `alembic heads` → `0014_phase12_admin_ops (head)`
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`73 passed, 2 skipped, 1 warning in 161.35s`** (the 2 skipped are `test_phase11_postgres_integration.py` awaiting `TEST_POSTGRES_URL`)
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` → **`12 passed (12)` files / `26 passed (26)` tests**
+- **Frontend Build:** `npm run build` → **`42/42` static pages generated**, exit `0`
+
+### Known Limitations & Boundaries
+- Post-order review moderation is **not active** because a Reviews & Ratings module does not exist yet in Phases 1–12.
+- Live PostgreSQL migration (`0001`→`0014`), Redis, S3, ClamAV, and `terraform validate` remain externally blocked until staging infrastructure is available.
+- No Git operations were performed. No AWS infrastructure was provisioned. Phase 13 has not been started.
+
+
+---
+
+## Phase 12 Targeted Security Corrections
+
+### Exact Files Changed
+- `backend/app/api/deps.py` (added `get_optional_auth_context`)
+- `backend/app/models/admin_ops.py` (added ORM `before_update`/`before_delete` append-only listeners on `AdminAuditEvent`)
+- `backend/app/schemas/admin_ops.py` (strict `Literal` for `action_taken` and secret-like key rejection validator on `PlatformSettingUpdateRequest.value_json`)
+- `backend/app/api/v1/endpoints/admin_ops.py` (audience filtering on `GET /announcements`; last-admin `FOR UPDATE` protection on `PATCH /admin/users/{user_id}/status`)
+- `backend/tests/test_phase12_admin_ops.py` (added `test_announcement_audience_isolation_and_inactive_exclusion` and `test_last_admin_protection_audit_immutability_and_strict_validation`)
+- `docs/SECURITY.md`, `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:** `pytest -q` → **`75 passed, 2 skipped, 1 warning in 110.56s`** (`2` skipped: `test_phase11_postgres_integration.py` awaiting `TEST_POSTGRES_URL`)
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` → **`12 passed (12)` files / `26 passed (26)` tests**
+- **Frontend Build:** `npm run build` → **`42/42` static pages generated**, exit `0`
+
+### Remaining Limitations
+- `AdminAuditEvent` immutability is enforced at the API + SQLAlchemy ORM layer (not cryptographic or DB-superuser-proof).
+- Concurrent two-session PostgreSQL testing of last-admin `SELECT ... FOR UPDATE` locking remains required in staging.
+- No Git operations performed. No AWS resources provisioned. Phase 13 has not been started.

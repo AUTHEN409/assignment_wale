@@ -13,6 +13,14 @@ from app.models.accounting import (
     VendorPayout,
     VendorPayoutAccount,
 )
+from app.models.admin_ops import (
+    AdminAuditEvent,
+    ModerationEntityType,
+    ModerationReport,
+    ModerationStatus,
+    PlatformAnnouncement,
+    PlatformSetting,
+)
 from app.models.auth import (
     AuthAuditEvent,
     AuthSession,
@@ -93,6 +101,7 @@ from app.models.profile import (
 
 __all__ = [
     "AccountType",
+    "AdminAuditEvent",
     "AuthAuditEvent",
     "AuthSession",
     "ChatAuditEvent",
@@ -117,6 +126,9 @@ __all__ = [
     "ManualRefund",
     "MediaFile",
     "MediaPurpose",
+    "ModerationEntityType",
+    "ModerationReport",
+    "ModerationStatus",
     "Notification",
     "NotificationType",
     "OAuthAccount",
@@ -138,7 +150,9 @@ __all__ = [
     "PasswordResetToken",
     "PaymentStatusHistory",
     "PayoutStatus",
+    "PlatformAnnouncement",
     "PlatformPricingPolicy",
+    "PlatformSetting",
     "PolicyScope",
     "PricingAuditLog",
     "PricingModel",

@@ -46,12 +46,16 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
           ]
         : [
             { label: "Overview", href: "/admin", icon: "dashboard" as const, active: pathname === "/admin" },
+            { label: "Users & Clients", href: "/admin/users", icon: "users" as const, active: pathname.startsWith("/admin/users") },
             { label: "Verifications", href: "/admin/verifications", icon: "shield" as const, active: pathname.startsWith("/admin/verifications") },
             { label: "Orders", href: "/admin/orders", icon: "orders" as const, active: pathname.startsWith("/admin/orders") },
             { label: "Payments", href: "/admin/payments", icon: "shield" as const, active: pathname.startsWith("/admin/payments") },
             { label: "Finance", href: "/admin/finance", icon: "shield" as const, active: pathname.startsWith("/admin/finance") },
+            { label: "Moderation", href: "/admin/moderation", icon: "shield" as const, active: pathname.startsWith("/admin/moderation") },
             { label: "Service Areas", href: "/admin/service-areas", icon: "orders" as const, active: pathname.startsWith("/admin/service-areas") },
             { label: "Pricing Policies", href: "/admin/pricing", icon: "shield" as const, active: pathname === "/admin/pricing" },
+            { label: "Settings", href: "/admin/settings", icon: "shield" as const, active: pathname.startsWith("/admin/settings") },
+            { label: "Audit Logs", href: "/admin/audit-logs", icon: "shield" as const, active: pathname.startsWith("/admin/audit-logs") },
           ];
 
   return (
