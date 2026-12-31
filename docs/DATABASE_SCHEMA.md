@@ -198,3 +198,15 @@ Reversible Alembic migration revising `0013_phase10_notifications`:
 - **`moderation_reports`**: Reported content & complaints queue (`reporter_user_id`, `entity_type`, `entity_id`, `reason`, `description`, `status`, `action_taken`, `admin_notes`, `reviewed_by_user_id`, `reviewed_at`).
 - **`platform_announcements`**: Targeted operational notices (`title`, `body`, `target_audience`, `is_active`, `created_by_user_id`).
 - **`platform_settings`**: Allowlisted non-secret operational configuration (`key` PK, `value_json`, `description`, `updated_by_user_id`, `updated_at`).
+
+
+---
+
+## Phase 13 — Writing Language (`0015_phase13_writing_language`)
+
+Reversible Alembic migration revising `0014_phase12_admin_ops` (using `op.batch_alter_table`):
+
+- **`quotation_requests.writing_language`**: `String(24)`, nullable, indexed.
+- **`orders.writing_language`**: `String(24)`, nullable, indexed.
+- Historical pre-Phase-13 records are intentionally left `NULL` (reported as `UNSPECIFIED` in analytics) rather than arbitrarily backfilled.
+- Reuses existing **`vendor_languages`** table for writer supported languages (`Hindi` / `English`).

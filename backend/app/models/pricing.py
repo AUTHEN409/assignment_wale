@@ -283,6 +283,9 @@ class QuotationRequest(Base):
         index=True,
         nullable=False,
     )
+    writing_language: Mapped[str | None] = mapped_column(
+        String(24), index=True, nullable=True
+    )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     subject: Mapped[str | None] = mapped_column(String(100), nullable=True)
     work_mode: Mapped[str] = mapped_column(

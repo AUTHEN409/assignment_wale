@@ -199,6 +199,7 @@ class QuotationRequestCreate(BaseModel):
     complexity_level: ComplexityLiteral = "INTERMEDIATE"
     deadline_at: datetime
     additional_instructions: str | None = Field(default=None, max_length=4000)
+    writing_language: Literal["HINDI", "ENGLISH"]
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=120)
 
     # Required actual service location (Indore-only eligibility validated server-side)
@@ -293,6 +294,7 @@ class QuotationRequestResponse(BaseModel):
     complexity_level: str
     deadline_at: datetime
     additional_instructions: str | None
+    writing_language: str | None = None
     service_address: str | None = None
     service_area_id: uuid.UUID | None = None
     service_city: str | None = None

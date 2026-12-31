@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     admin_orders,
     admin_pricing,
     admin_verifications,
+    analytics,
     auth,
     chat,
     client_profile,
@@ -45,3 +46,4 @@ api_v1_router.include_router(manual_payments.router)
 api_v1_router.include_router(accounting.router)
 api_v1_router.include_router(notifications.router)
 api_v1_router.include_router(admin_ops.router)
+api_v1_router.include_router(analytics.router)

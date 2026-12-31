@@ -124,6 +124,11 @@ def _setup_order(client: TestClient) -> str:
     )
     assert vp.status_code in {200, 201}, vp.text
     vendor_id = vp.json()["id"]
+    client.put(
+        "/api/v1/vendor/profile/languages",
+        json={"languages": [{"language": "English", "proficiency": "FLUENT"}]},
+        headers=_csrf(client),
+    )
 
     cats = client.get("/api/v1/pricing/services")
     cat_id = cats.json()[0]["id"]
@@ -153,6 +158,7 @@ def _setup_order(client: TestClient) -> str:
             "vendor_id": vendor_id,
             "service_category_id": cat_id,
             "title": "History Essay",
+            "writing_language": "ENGLISH",
             "work_mode": "DIGITAL",
             "page_count": 3,
             "complexity_level": "BASIC",

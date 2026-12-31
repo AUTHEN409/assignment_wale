@@ -197,6 +197,11 @@ def test_full_quotation_lifecycle_snapshots_expiry_rbac_and_admin_policies(prici
     )
     assert vp.status_code == 201
     vendor_id = vp.json()["id"]
+    client.put(
+        "/api/v1/vendor/profile/languages",
+        json={"languages": [{"language": "English", "proficiency": "FLUENT"}]},
+        headers=_csrf(client),
+    )
 
     # Negative price rejected
     neg = client.post(
@@ -258,6 +263,7 @@ def test_full_quotation_lifecycle_snapshots_expiry_rbac_and_admin_policies(prici
         "page_count": 5,
         "complexity_level": "ADVANCED",
         "deadline_at": deadline,
+        "writing_language": "ENGLISH",
         "idempotency_key": "idem-key-unique-001",
         "service_address": "12 Vijay Nagar Square, Scheme 54",
         "service_city": "Indore",
@@ -397,6 +403,11 @@ def test_expired_quotation_cannot_be_accepted(pricing_env) -> None:
         headers=_csrf(client),
     )
     vendor_id = vp.json()["id"]
+    client.put(
+        "/api/v1/vendor/profile/languages",
+        json={"languages": [{"language": "English", "proficiency": "FLUENT"}]},
+        headers=_csrf(client),
+    )
     client.post("/api/v1/auth/logout", headers=_csrf(client))
 
     _register(client, "cexp@example.com", "CLIENT")
@@ -406,6 +417,7 @@ def test_expired_quotation_cannot_be_accepted(pricing_env) -> None:
             "vendor_id": vendor_id,
             "service_category_id": svc_id,
             "title": "Expiry Test Request",
+            "writing_language": "ENGLISH",
             "deadline_at": (datetime.now(UTC) + timedelta(days=5)).isoformat(),
             "service_address": "12 Vijay Nagar Square, Scheme 54",
             "service_city": "Indore",

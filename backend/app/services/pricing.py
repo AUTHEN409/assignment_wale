@@ -306,6 +306,7 @@ def serialize_quotation_request(
         complexity_level=request_obj.complexity_level,
         deadline_at=request_obj.deadline_at,
         additional_instructions=request_obj.additional_instructions,
+        writing_language=request_obj.writing_language,
         service_address=request_obj.service_address,
         service_area_id=request_obj.service_area_id,
         service_city=request_obj.service_city,

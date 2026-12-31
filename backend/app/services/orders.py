@@ -267,6 +267,7 @@ def create_order_from_accepted_quotation(
         service_category_id=req_obj.service_category_id,
         title=req_obj.title,
         subject=req_obj.subject,
+        writing_language=req_obj.writing_language,
         work_mode=req_obj.work_mode,
         requirements_snapshot=build_requirements_snapshot(req_obj),
         pricing_snapshot=dict(quote.pricing_snapshot or {}),

@@ -1204,3 +1204,128 @@ Implemented the unified Admin Control Center as one phase, reusing all existing 
 - `AdminAuditEvent` immutability is enforced at the API + SQLAlchemy ORM layer (not cryptographic or DB-superuser-proof).
 - Concurrent two-session PostgreSQL testing of last-admin `SELECT ... FOR UPDATE` locking remains required in staging.
 - No Git operations performed. No AWS resources provisioned. Phase 13 has not been started.
+
+
+---
+
+## Phase 13 — Analytics, Reporting & Language-Based Writer Matching
+
+### Summary
+Implemented Phase 13 as one unified phase: role-based analytics (Admin, Client, Vendor) distinguishing Gross Transaction Value (GTV) from actual Platform Commission Revenue, pure-stdlib CSV/XLSX/PDF report exports, and backend-enforced Hindi/English (`HINDI`, `ENGLISH`) writer matching reusing the existing `vendor_languages` table.
+
+### Migration
+- **`backend/alembic/versions/0015_phase13_writing_language.py`** (single linear head `0015_phase13_writing_language`, revising `0014_phase12_admin_ops`):
+  - Adds nullable indexed `writing_language` (`String(24)`) to `quotation_requests` and `orders`.
+  - Historical records are intentionally left `NULL` (displayed as `UNSPECIFIED` in analytics) rather than arbitrarily backfilled.
+
+### Key Files Created / Modified
+- **Backend created:** `backend/app/services/language_matching.py`, `backend/app/services/analytics.py`, `backend/app/services/report_export.py`, `backend/app/api/v1/endpoints/analytics.py`, `backend/alembic/versions/0015_phase13_writing_language.py`, `backend/tests/test_phase13_analytics_and_language.py`
+- **Backend modified:** `backend/app/models/pricing.py`, `backend/app/models/order.py`, `backend/app/schemas/pricing.py`, `backend/app/services/pricing.py`, `backend/app/services/orders.py`, `backend/app/api/v1/endpoints/quotations.py`, `backend/app/api/v1/router.py`
+- **Frontend created:** `frontend/src/lib/api/analytics.ts`, `frontend/src/lib/api/analytics.test.ts`, `frontend/src/components/analytics/simple-bar-chart.tsx`, `frontend/src/app/admin/analytics/page.tsx`, `frontend/src/app/client/analytics/page.tsx`, `frontend/src/app/vendor/analytics/page.tsx`
+- **Frontend modified:** `frontend/src/components/profiles/profile-shell.tsx`
+- **Documentation:** `docs/API_DOCUMENTATION.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `PROJECT_REVIEW.md`
+
+### Exact Verification Results
+- **Alembic:** `alembic heads` → `0015_phase13_writing_language (head)`
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests:**
+  - Full suite run: `pytest -q` → `75 passed, 2 skipped, 2 failed` (failures were only `ServiceArea(pin_code=...)` kwarg in the new test fixture)
+  - After fixing `ServiceArea` fixture kwarg: `pytest tests/test_phase13_analytics_and_language.py -v` → **`2 passed, 1 warning in 3.29s`**
+  - Skipped: `2` in `test_phase11_postgres_integration.py` (`TEST_POSTGRES_URL` not configured locally).
+- **Frontend Typecheck:** `npm run typecheck` → exit `0`
+- **Frontend Lint:** `npm run lint` → `✔ No ESLint warnings or errors`
+- **Frontend Tests:** `npm run test` → **`13 passed (13)` files / `27 passed (27)` tests**
+- **Frontend Build:** `npm run build` → **`45/45` static pages generated**, exit `0`
+
+### Remaining Limitations & Staging Requirements
+- Live PostgreSQL migration (`0001`→`0015`), Redis, S3, ClamAV, and `terraform validate` remain externally blocked until staging infrastructure is available.
+- No Git operations were performed. Phase 14 has not been started.
+
+---
+
+## Phase 13 — Final Gap Closure & Full Regression Verification
+
+### Summary
+Closed the remaining Phase 13 acceptance gaps and ran the complete backend and frontend verification suites (no targeted-only shortcut):
+1. **Mandatory `writing_language` on new quotation requests:** Changed `QuotationRequestCreate.writing_language` to required `Literal["HINDI", "ENGLISH"]` (rejects missing or `null` values with HTTP `422`; preserves `NULL` only on historical DB records). Updated the client quotation creation UI (`frontend/src/app/client/quotations/new/page.tsx`) with an explicit required selector (`Select writing language...`, `Hindi`, `English`) and no silent default.
+2. **Verified writer profile language management:** Confirmed `frontend/src/app/vendor/profile/edit/page.tsx` already supports selecting Hindi only, English only, both, and updating later via the existing `PUT /api/v1/vendor/profile/languages` endpoint and `vendor_languages` table (no duplicate storage).
+3. **Completed role-scoped analytics API coverage:** Added the 7 remaining sub-route wrappers in `backend/app/api/v1/endpoints/analytics.py`:
+   - `GET /api/v1/analytics/admin/clients` (`ADMIN`)
+   - `GET /api/v1/analytics/admin/vendors` (`ADMIN`)
+   - `GET /api/v1/analytics/client/orders` (`CLIENT`, own data)
+   - `GET /api/v1/analytics/client/spending` (`CLIENT`, own data)
+   - `GET /api/v1/analytics/vendor/orders` (`VENDOR`, own data)
+   - `GET /api/v1/analytics/vendor/earnings` (`VENDOR`, own data)
+   - `GET /api/v1/analytics/vendor/performance` (`VENDOR`, own data)
+4. **Updated existing quotation fixtures & added regression tests:** Updated Phase 5, 6, 7, and 8 quotation integration tests to specify `writing_language` and configure `VendorLanguage`. Added assertions in `backend/tests/test_phase13_analytics_and_language.py` for missing/`null` `writing_language` (`422`) and all 7 new analytics endpoints plus RBAC isolation (`403`).
+
+### Exact Files Changed
+- `backend/app/schemas/pricing.py`
+- `backend/app/api/v1/endpoints/analytics.py`
+- `frontend/src/lib/api/pricing.ts`
+- `frontend/src/app/client/quotations/new/page.tsx`
+- `backend/tests/test_phase5_pricing.py`
+- `backend/tests/test_phase6_orders.py`
+- `backend/tests/test_phase7_chat_and_files.py`
+- `backend/tests/test_phase8_quotation_location_integration.py`
+- `backend/tests/test_phase13_analytics_and_language.py`
+- `docs/API_DOCUMENTATION.md`
+- `PROJECT_REVIEW.md`
+
+### Exact Full-Suite Verification Results
+- **Alembic:** `alembic heads` → `0015_phase13_writing_language (head)`
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests (Full Suite):** `pytest -q` → **`77 passed, 2 skipped, 1 warning in 96.48s (0:01:36)`**
+  - Skipped: `2` in `test_phase11_postgres_integration.py` (`TEST_POSTGRES_URL` not configured locally).
+  - Warning: `StarletteDeprecationWarning` regarding `httpx` with `starlette.testclient`.
+- **Frontend Typecheck:** `npm run typecheck` (`tsc --noEmit`) → exit `0`
+- **Frontend Lint:** `npm run lint` (`next lint`) → `✔ No ESLint warnings or errors`
+- **Frontend Tests (Full Suite):** `npm run test` (`vitest run`) → **`13 passed (13)` files / `27 passed (27)` tests** in `4.49s`
+- **Frontend Build:** `npm run build` (`next build`) → **`45/45` static pages generated**, exit `0`
+
+### Remaining Limitations & Staging Requirements
+- Live PostgreSQL migration (`0001`→`0015`) and concurrent two-session locking tests remain externally blocked until `TEST_POSTGRES_URL` / staging PostgreSQL is available.
+- Live Redis, S3, ClamAV, and `terraform validate` remain externally blocked until staging infrastructure is available.
+- No Git operations were performed. Phase 14 has not been started.
+
+---
+
+## Phase 13 — Analytics Financial Accuracy Correction
+
+### Summary
+Corrected financial analytics accuracy in `backend/app/services/analytics.py` without modifying immutable ledger workflows or existing response keys:
+1. **Date-filtered platform commission (`platform_commission_earned`):** Replaced lifetime `get_account_balance()` with `_get_account_balance_in_range()` querying `LedgerLine` joined to `JournalEntry` on `PLATFORM_COMMISSION_REVENUE_CODE` filtered by `JournalEntry.created_at`. Respects `REVENUE` direction (`CREDIT - DEBIT`) with `Decimal` / `q2()` rounding; returns exact lifetime balance when no date range is provided.
+2. **Accurate pending payouts (`pending_payouts`):** Stopped equating `pending_payouts` to `vendor_net_payable`.
+   - `vendor_net_payable`: cumulative outstanding `WRITER_PAYABLE:*` ledger liability balance (unpaid earnings owed to vendors).
+   - `pending_payouts`: sum of actual `VendorPayout.amount` rows with status `ELIGIBLE` or `PROCESSING`, filtered by `VendorPayout.created_at`.
+   - `payouts_completed`: sum of actual `VendorPayout.amount` rows with status `PAID`, filtered by `VendorPayout.created_at`.
+   - Paid payouts are never double-counted in `pending_payouts`.
+3. **Consistent date filtering (`created_at`):**
+   - Admin finance: `payment_status_counts` now filters on `ManualPayment.created_at`.
+   - Client analytics: `pending_payments` now filters on `ManualPayment.created_at`; `refunds_paid` now filters on `ManualRefund.created_at`.
+   - Vendor analytics: `payouts_completed` now filters on `VendorPayout.created_at`.
+
+### Exact Files Changed
+- `backend/app/services/analytics.py`
+- `backend/tests/test_phase13_analytics_and_language.py`
+- `docs/API_DOCUMENTATION.md`
+- `PROJECT_REVIEW.md`
+
+### Tests Added
+- `test_financial_analytics_date_filtering_commission_and_payout_accuracy` in `backend/tests/test_phase13_analytics_and_language.py`: covers commission journal entries inside/outside the period, pending (`ELIGIBLE`/`PROCESSING`) vs. completed (`PAID`) payouts vs. `WRITER_PAYABLE` balance, client refunds inside/outside period, client pending payment date filtering, admin `payment_status_counts` date filtering, vendor payout date filtering, lifetime totals without date filters, and Decimal precision with no double counting.
+
+### Exact Full-Suite Verification Results
+- **Backend Compile:** `python -m compileall -q app tests` → exit `0`
+- **Backend Lint:** `ruff check .` → `All checks passed!`
+- **Backend Tests (Full Suite):** `pytest -q` → **`78 passed, 2 skipped, 1 warning in 86.46s (0:01:26)`**
+  - Skipped: `2` in `test_phase11_postgres_integration.py` (`TEST_POSTGRES_URL` not configured locally).
+- **Frontend Typecheck:** `npm run typecheck` (`tsc --noEmit`) → exit `0`
+- **Frontend Lint:** `npm run lint` (`next lint`) → `✔ No ESLint warnings or errors`
+- **Frontend Tests (Full Suite):** `npm run test` (`vitest run`) → **`13 passed (13)` files / `27 passed (27)` tests** (`3.87s`)
+- **Frontend Build:** `npm run build` (`next build`) → **`45/45` static pages generated**, exit `0`
+
+### Remaining Limitations
+- Live PostgreSQL, Redis, S3, ClamAV, and `terraform validate` remain externally blocked until staging infrastructure is available.
+- No Git operations were performed. Phase 14 has not been started.

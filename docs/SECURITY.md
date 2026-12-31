@@ -174,3 +174,11 @@
 - **Last-Admin Lockout Protection:** `PATCH /api/v1/admin/users/{user_id}/status` blocks self-deactivation (`400`) and locks active `ADMIN` rows (`SELECT ... FOR UPDATE` on PostgreSQL) to reject suspending the last active administrator (`409` + `LAST_ADMIN_DEACTIVATE_BLOCKED` audit event).
 - **ORM-Level Audit Log Append-Only Enforcement:** SQLAlchemy `before_update` and `before_delete` listeners on `AdminAuditEvent` raise `ValueError` on attempted ORM modification/deletion (works on both PostgreSQL and SQLite). This is application/ORM-level protection — not cryptographic or DB-superuser-proof immutability.
 - **Strict Validation:** `ModerationReportReviewRequest.action_taken` restricted to `Literal["NO_ACTION", "HIDE_CONTENT", "WARN_USER", "SUSPEND_USER"] | None`. `PlatformSettingUpdateRequest.value_json` rejects secret-like keys (`password`, `secret`, `token`, `api_key`, `credential`, `private_key`).
+
+
+---
+
+## Phase 13 — Analytics RBAC & Language Eligibility Controls
+- **Role-Scoped Analytics & Exports:** All `/analytics/admin/*` endpoints require `ADMIN`. Client and vendor analytics/exports derive identity strictly from authenticated session context — never from request parameters.
+- **Server-Side Language Matching:** `ensure_vendor_language_eligibility()` enforces `HINDI` / `ENGLISH` matching on both quotation request creation **and** quotation acceptance inside the transaction (`409 Conflict` on mismatch or unconfigured writer; `422` on unsupported language).
+- **Safe Exports:** CSV/XLSX/PDF downloads enforce role scoping, safe filenames, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, and `5000`-row cap.

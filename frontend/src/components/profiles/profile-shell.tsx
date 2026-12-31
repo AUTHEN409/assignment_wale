@@ -26,6 +26,7 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
           { label: "Quotations", href: "/client/quotations", icon: "orders" as const, active: pathname.startsWith("/client/quotations") },
           { label: "Orders", href: "/client/orders", icon: "orders" as const, active: pathname.startsWith("/client/orders") },
           { label: "Payments", href: "/client/payments", icon: "orders" as const, active: pathname.startsWith("/client/payments") },
+          { label: "Analytics", href: "/client/analytics", icon: "dashboard" as const, active: pathname.startsWith("/client/analytics") },
           { label: "Find Writers", href: "/writers", icon: "users" as const, active: false },
         ]
       : portal === "vendor"
@@ -42,6 +43,7 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
             { label: "Quotations", href: "/vendor/quotations", icon: "orders" as const, active: pathname === "/vendor/quotations" },
             { label: "Orders", href: "/vendor/orders", icon: "orders" as const, active: pathname.startsWith("/vendor/orders") },
             { label: "Earnings", href: "/vendor/earnings", icon: "orders" as const, active: pathname.startsWith("/vendor/earnings") },
+            { label: "Analytics", href: "/vendor/analytics", icon: "dashboard" as const, active: pathname.startsWith("/vendor/analytics") },
             { label: "Verification", href: "/vendor/profile/verification", icon: "shield" as const, active: pathname === "/vendor/profile/verification" },
           ]
         : [
@@ -51,6 +53,7 @@ export function ProfileShell({ portal, pageTitle, children }: ProfileShellProps)
             { label: "Orders", href: "/admin/orders", icon: "orders" as const, active: pathname.startsWith("/admin/orders") },
             { label: "Payments", href: "/admin/payments", icon: "shield" as const, active: pathname.startsWith("/admin/payments") },
             { label: "Finance", href: "/admin/finance", icon: "shield" as const, active: pathname.startsWith("/admin/finance") },
+            { label: "Analytics", href: "/admin/analytics", icon: "dashboard" as const, active: pathname.startsWith("/admin/analytics") },
             { label: "Moderation", href: "/admin/moderation", icon: "shield" as const, active: pathname.startsWith("/admin/moderation") },
             { label: "Service Areas", href: "/admin/service-areas", icon: "orders" as const, active: pathname.startsWith("/admin/service-areas") },
             { label: "Pricing Policies", href: "/admin/pricing", icon: "shield" as const, active: pathname === "/admin/pricing" },

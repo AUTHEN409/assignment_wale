@@ -234,3 +234,24 @@ All `/api/v1/admin/*` routes strictly require `ADMIN` role and double-submit CSR
 - `POST /api/v1/admin/announcements` *(CSRF)* & `PATCH /api/v1/admin/announcements/{id}/toggle` *(CSRF)* — Publish and toggle announcements.
 - `GET /api/v1/admin/settings` & `PUT /api/v1/admin/settings/{key}` *(CSRF)* — Allowlisted non-secret operational settings (`maintenance_mode`, `notifications_config`, `feature_flags`, `support_contact`).
 - `GET /api/v1/admin/audit-logs?action=&entity_type=&limit=` — Read-only immutable admin audit trail.
+
+
+---
+
+## Phase 13 — Analytics, Reporting & Language-Based Writer Matching
+
+### Analytics & Export APIs
+- `GET /api/v1/analytics/admin/overview` *(ADMIN)* — Platform user, client/vendor, verification, order, and registration trends.
+- `GET /api/v1/analytics/admin/orders` *(ADMIN)* — Order counts, category, language, and monthly trends.
+- `GET /api/v1/analytics/admin/finance` *(ADMIN)* — GTV (distinct from Platform Commission Revenue), date-filtered `platform_commission_earned` (from immutable `JournalEntry`/`LedgerLine` on `PLATFORM_COMMISSION_REVENUE`, lifetime when no range is provided), `vendor_gross_earnings`, cumulative `vendor_net_payable` (`WRITER_PAYABLE:*` ledger balance), `payouts_completed` (`VendorPayout.status == PAID`), `pending_payouts` (`VendorPayout.status IN (ELIGIBLE, PROCESSING)` — never equated with `vendor_net_payable`), `refunds_paid`, date-filtered `payment_status_counts`, and monthly trends.
+- `GET /api/v1/analytics/admin/languages` *(ADMIN)* — Hindi vs. English demand & completion breakdown (legacy NULL shown as `UNSPECIFIED`).
+- `GET /api/v1/analytics/admin/clients` *(ADMIN)* — Client totals, active users, and monthly registration trends.
+- `GET /api/v1/analytics/admin/vendors` *(ADMIN)* — Total, verified, and unverified vendor counts.
+- `GET /api/v1/analytics/client/overview` *(CLIENT, own data only)* — Orders, spending, average order value, date-filtered `pending_payments` and `refunds_paid`, category/language/monthly breakdowns.
+- `GET /api/v1/analytics/client/orders` *(CLIENT, own data only)* — Order status, category, and language breakdowns.
+- `GET /api/v1/analytics/client/spending` *(CLIENT, own data only)* — Total spending, average order value, date-filtered `pending_payments` and `refunds_paid`, and monthly spending.
+- `GET /api/v1/analytics/vendor/overview` *(VENDOR, own data only)* — Orders, gross value, commission deducted, net earnings, date-filtered `payouts_completed`, completion rate, category/language/monthly breakdowns.
+- `GET /api/v1/analytics/vendor/orders` *(VENDOR, own data only)* — Order counts, category, and completed language breakdowns.
+- `GET /api/v1/analytics/vendor/earnings` *(VENDOR, own data only)* — Gross value, commission deducted, net earnings, payouts, and monthly earnings.
+- `GET /api/v1/analytics/vendor/performance` *(VENDOR, own data only)* — Completion rate, order status breakdown, and language completion summary.
+- `GET /api/v1/analytics/reports/export?report_type=orders|finance|languages&format=csv|xlsx|pdf&start_date=&end_date=` *(Role-scoped)* — Pure-stdlib CSV, XLSX, and PDF exports matching analytics figures with safe filenames and `5000`-row cap.

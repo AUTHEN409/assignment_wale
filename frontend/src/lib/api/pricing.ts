@@ -106,6 +106,7 @@ export interface QuotationRequestCreatePayload {
   complexity_level: ComplexityLevel;
   deadline_at: string;
   additional_instructions?: string | null;
+  writing_language: "HINDI" | "ENGLISH";
   idempotency_key?: string | null;
   service_address: string;
   service_city: string;
@@ -132,6 +133,7 @@ export interface QuotationRequest {
   complexity_level: ComplexityLevel;
   deadline_at: string;
   additional_instructions: string | null;
+  writing_language?: string | null;
   service_address?: string | null;
   service_area_id?: string | null;
   service_city?: string | null;

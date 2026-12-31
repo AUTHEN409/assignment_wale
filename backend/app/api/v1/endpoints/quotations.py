@@ -34,6 +34,10 @@ from app.schemas.pricing import (
     VendorQuoteCreate,
 )
 from app.services.capacity import evaluate_writer_capacity, lock_vendor_for_capacity
+from app.services.language_matching import (
+    ensure_vendor_language_eligibility,
+    normalize_writing_language,
+)
 from app.services.location import validate_service_location
 from app.services.notifications import create_notification, send_notification_email_safe
 from app.services.orders import create_order_from_accepted_quotation
@@ -182,6 +186,11 @@ def create_quotation_request(
         except HTTPException:
             estimate_snap = None
 
+    ensure_vendor_language_eligibility(
+        db,
+        vendor_profile_id=vendor.id,
+        writing_language=payload.writing_language,
+    )
     req_obj = QuotationRequest(
         client_user_id=ctx.user.id,
         vendor_profile_id=vendor.id,
@@ -196,6 +205,7 @@ def create_quotation_request(
         complexity_level=payload.complexity_level,
         deadline_at=payload.deadline_at,
         additional_instructions=payload.additional_instructions,
+        writing_language=normalize_writing_language(payload.writing_language),
         service_address=payload.service_address.strip(),
         service_area_id=matched_area.id,
         service_city=payload.service_city.strip(),
@@ -379,6 +389,12 @@ def accept_quote(
             previous_status=prev_req_status,
             new_status=QuotationRequestStatus.ACCEPTED.value,
             reason="Client accepted quotation.",
+        )
+        # Phase 13: Re-validate writer language eligibility inside the acceptance transaction.
+        ensure_vendor_language_eligibility(
+            db,
+            vendor_profile_id=req_obj.vendor_profile_id,
+            writing_language=req_obj.writing_language,
         )
         # Phase 6: Automatically create exactly one Order atomically with quote acceptance.
         created_order = create_order_from_accepted_quotation(

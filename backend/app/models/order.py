@@ -128,6 +128,9 @@ class Order(Base):
 
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     subject: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    writing_language: Mapped[str | None] = mapped_column(
+        String(24), index=True, nullable=True
+    )
     work_mode: Mapped[str] = mapped_column(String(24), nullable=False)
     requirements_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     pricing_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)

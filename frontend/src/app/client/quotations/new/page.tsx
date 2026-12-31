@@ -50,6 +50,7 @@ function NewQuotationForm() {
     estimated_hours: "",
     complexity_level: "INTERMEDIATE" as ComplexityLevel,
     deadline_at: defaultDeadline,
+    writing_language: "" as "" | "HINDI" | "ENGLISH",
     additional_instructions: "",
     service_address: "",
     service_city: "Indore",
@@ -128,6 +129,10 @@ function NewQuotationForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.writing_language) {
+      toast.error("Please select a writing language (Hindi or English).");
+      return;
+    }
     setSubmitting(true);
     try {
       const created = await pricingApi.createQuotationRequest({
@@ -141,6 +146,7 @@ function NewQuotationForm() {
         estimated_hours: form.estimated_hours || null,
         complexity_level: form.complexity_level,
         deadline_at: new Date(form.deadline_at).toISOString(),
+        writing_language: form.writing_language,
         additional_instructions: form.additional_instructions.trim() || null,
         service_address: form.service_address.trim(),
         service_city: form.service_city.trim(),
@@ -232,6 +238,25 @@ function NewQuotationForm() {
             >
               <option value="DIGITAL">Digital</option>
               <option value="HANDWRITTEN">Handwritten</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="qr-language">Writing Language *</Label>
+            <select
+              id="qr-language"
+              required
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={form.writing_language}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  writing_language: e.target.value as "" | "HINDI" | "ENGLISH",
+                })
+              }
+            >
+              <option value="">Select writing language...</option>
+              <option value="HINDI">Hindi</option>
+              <option value="ENGLISH">English</option>
             </select>
           </div>
           <div className="space-y-1.5">

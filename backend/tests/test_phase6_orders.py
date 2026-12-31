@@ -131,6 +131,11 @@ def _create_accepted_order(
     )
     assert vp.status_code in {200, 201}, vp.text
     vendor_profile_id = vp.json()["id"]
+    client.put(
+        "/api/v1/vendor/profile/languages",
+        json={"languages": [{"language": "English", "proficiency": "FLUENT"}]},
+        headers=_csrf(client),
+    )
 
     cats = client.get("/api/v1/pricing/services")
     assert cats.status_code == 200, cats.text
@@ -164,6 +169,7 @@ def _create_accepted_order(
             "vendor_id": vendor_profile_id,
             "service_category_id": cat_id,
             "title": "Physics Lab Report",
+            "writing_language": "ENGLISH",
             "subject": "Physics",
             "work_mode": work_mode,
             "page_count": 5,

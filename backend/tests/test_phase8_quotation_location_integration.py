@@ -33,7 +33,12 @@ from app.models.pricing import (
     QuotationStatus,
     ServiceCategory,
 )
-from app.models.profile import VendorProfile, VendorProfileStatus
+from app.models.profile import (
+    LanguageProficiency,
+    VendorLanguage,
+    VendorProfile,
+    VendorProfileStatus,
+)
 
 
 @pytest.fixture()
@@ -146,6 +151,13 @@ def _seed_actors(session_local: sessionmaker[Session]) -> tuple[str, str]:
         db.add_all([vp, cat])
         db.flush()
         db.add(
+            VendorLanguage(
+                vendor_profile_id=vp.id,
+                language="English",
+                proficiency=LanguageProficiency.FLUENT.value,
+            )
+        )
+        db.add(
             PlatformPricingPolicy(
                 policy_scope=PolicyScope.WRITER_QUOTATION.value,
                 currency="INR",
@@ -177,6 +189,7 @@ def test_quotation_location_validation_privacy_order_transfer_and_revalidation(
         "vendor_id": vendor_id,
         "service_category_id": cat_id,
         "title": "Dissertation Layout",
+        "writing_language": "ENGLISH",
         "work_mode": "DIGITAL",
         "complexity_level": "BASIC",
         "deadline_at": deadline,
