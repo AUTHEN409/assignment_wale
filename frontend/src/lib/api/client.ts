@@ -1,3 +1,5 @@
+import { env } from "@/lib/env";
+
 export type ApiErrorKind = "network" | "timeout" | "http" | "parse";
 
 export interface ApiErrorPayload {
@@ -51,11 +53,7 @@ export function getCookieValue(name: string): string | null {
  * Uses HttpOnly cookie credentials (never localStorage) and attaches X-CSRF-Token on mutations.
  */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const baseUrl = (
-    options.baseUrl ??
-    process.env.NEXT_PUBLIC_API_BASE_URL ??
-    "http://localhost:8000/api/v1"
-  ).replace(/\/+$/, "");
+  const baseUrl = (options.baseUrl ?? env.apiBaseUrl).replace(/\/+$/, "");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${baseUrl}${normalizedPath}`;
 

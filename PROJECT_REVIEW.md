@@ -1874,3 +1874,35 @@ Implemented serverless Supabase PostgreSQL connection compatibility while preser
   - `ruff check .` → **`All checks passed!`**
   - `pytest -q` → **`98 passed, 13 skipped, 1 warning in 97.51s (0:01:37)`**
 - No application code, `.env`, secrets, database configuration, migrations, Git state, or deployments were modified.
+
+
+---
+
+## Vercel Services — Production Frontend API Base URL Fix
+
+### Root Cause
+In production on Vercel, the browser requested `http://localhost:8000/api/v1/auth/me` instead of `/api/v1/auth/me` because **both** `frontend/src/lib/env.ts` (line 7) and `frontend/src/lib/api/client.ts` (line 57) fell back to the hardcoded string `"http://localhost:8000/api/v1"` whenever `NEXT_PUBLIC_API_BASE_URL` was unset at build time.
+
+### Investigation Findings
+- Verified `/auth/me` calls the shared `apiRequest<UserSummary>("/auth/me", ...)` helper in `frontend/src/lib/api/auth.ts`.
+- Recursive search across `frontend/src` confirmed the only remaining `localhost:8000` references are unit test mocks in `frontend/src/lib/api/client.test.ts` (lines 24, 29, 53, 68).
+
+### Files Changed
+- `frontend/src/lib/env.ts`: Added `defaultApiBaseUrl = process.env.NODE_ENV === "production" ? "/api/v1" : "http://localhost:8000/api/v1";` and wired `env.apiBaseUrl` to use it (Next.js dead-code-eliminates `http://localhost:8000` from production bundles while preserving local development defaults and `NEXT_PUBLIC_API_BASE_URL` override support).
+- `frontend/src/lib/api/client.ts`: Imported `env` from `@/lib/env` and updated `baseUrl` to `(options.baseUrl ?? env.apiBaseUrl).replace(/\/+$/, "")`, removing the duplicate hardcoded fallback.
+- `PROJECT_REVIEW.md`: Appended this remediation entry.
+
+### Verification Results
+All checks ran from `frontend/` and exited `0`:
+- `npm run typecheck` (`tsc --noEmit`): passed (exit `0`).
+- `npm run lint` (`next lint`): `✔ No ESLint warnings or errors`.
+- `npm run test` (`vitest run`): `14 passed (14)` test files / `29 passed (29)` tests (`4.68s`).
+- `npm run build` (`next build`): `45/45` static pages generated (exit `0`).
+- Production bundle inspection (`.next/static/**/*.js`):
+  - `ZERO_LOCALHOST_8000_IN_PRODUCTION_STATIC_BUNDLES`
+  - `API_V1_LITERAL_MATCHES=4`
+
+### Unchanged / Constraints Honored
+- No API endpoint paths, authentication logic, CORS rules, or backend routing were modified.
+- No secrets, `.env` files, database configuration, or migrations were modified.
+- No Git operations or deployments were performed.
