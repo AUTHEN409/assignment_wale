@@ -1821,3 +1821,56 @@ Implemented serverless Supabase PostgreSQL connection compatibility while preser
 - **Dependencies:** Verified `python-dotenv 1.2.5` is already installed transitively via `pydantic-settings 2.16.4`. No `.env` modified, no migrations run, no secrets exposed, no Git operations performed.
 - **Verification:** `ruff check tests\test_vercel_entrypoint.py` → `All checks passed!`; `pytest tests\test_vercel_entrypoint.py tests\test_supabase_db_compat.py -v` → **`7 passed, 1 warning in 0.24s`**.
 - **Legacy note:** `api/index.py` and root `requirements.txt` remain unused on disk and can be removed manually whenever you clean up the repo (not deleted automatically to preserve existing code).
+
+---
+
+## Vercel Backend Packaging Fix (`setuptools` Flat-Layout Discovery)
+- **Root cause:** `backend/pyproject.toml` used `setuptools` automatic package discovery. During Vercel's `uv sync --active --no-dev --locked --no-editable`, setuptools discovered both `app` and `alembic` at the top level and aborted wheel building with `Multiple top-level packages discovered in a flat-layout: ['app', 'alembic']`.
+- **Exact packaging fix:** Added `[tool.setuptools.packages.find]` to `backend/pyproject.toml` (`where = ["."]`, `include = ["app*"]`, `exclude = ["alembic*", "tests*"]`). No Alembic files, `app.main:app` entrypoint, or application imports were modified.
+- **Exact files changed:**
+  - `backend/pyproject.toml`
+  - `PROJECT_REVIEW.md` (cumulative update)
+- **`uv.lock` status:** No `uv.lock` exists in the repository (`backend/uv.lock` and root `uv.lock` both absent). Note: `uv sync --locked` on Vercel only runs when a lockfile is present — if Vercel still generates/expects one, note that `backend/pyproject.toml` currently lists only the Phase 1 core dependencies (missing runtime deps present in `backend/requirements.txt`: `email-validator`, `argon2-cffi`, `PyJWT`, `google-auth`, `requests`, `httpx`, `python-multipart`, `boto3`, `redis`). Not changed here to keep the fix minimal.
+- **Verification commands & actual results:**
+  - `uv build --wheel --out-dir $env:TEMP\acadly_whl_check` (Python `3.12.15`) → exit `0`, built `acadly_backend-0.1.0-py3-none-any.whl` (`HAS_APP_MAIN=True`, `HAS_ALEMBIC=False`, `HAS_TESTS=False`)
+  - `python -c "from app.main import app; print(app.title)"` → `APP_IMPORT_OK= Acadly API`
+  - `alembic heads` → `0016_phase14_reviews_and_ratings (head)`
+  - `ruff check .` → `All checks passed!`
+  - `pytest -q` → **`98 passed, 13 skipped, 1 warning in 98.48s (0:01:38)`** (`13` live-infra tests skipped)
+  - Frontend `npm run typecheck` → exit `0`; `npm run lint` → `✔ No ESLint warnings or errors`; `npm run build` → **`45/45` static pages**, exit `0`.
+- **Remaining limitation:** `uv sync --active --no-dev --locked --no-editable` was **not** run because no `uv.lock` exists in the repo; wheel building was verified directly via `uv build --wheel` on Python `3.12`. No Git operations, `.env` edits, migrations, or deployments were performed.
+
+---
+
+## Vercel Backend Dependency Configuration Consistency Fix
+- **Problem:** `backend/requirements.txt` declared `16` runtime dependencies, while `backend/pyproject.toml` declared only `7`. Vercel's `uv sync --active --no-dev --locked --no-editable` installs from `pyproject.toml`, risking missing runtime packages (`argon2-cffi`, `PyJWT`, `email-validator`, `google-auth`, `requests`, `httpx`, `python-multipart`, `boto3`, `redis`).
+- **AST Import Audit:** Scanned all imports across `backend/app/` — third-party imports (`argon2`, `boto3`, `botocore`, `fastapi`, `google`, `httpx`, `jwt`, `pydantic`, `pydantic_settings`, `redis`, `sqlalchemy`, `starlette`) are 100% covered by the 16 runtime dependencies in `backend/requirements.txt` (zero missing packages).
+- **Exact Changes:**
+  - `backend/pyproject.toml`: Synced `[project].dependencies` with all `16` runtime dependencies from `backend/requirements.txt` using identical version constraints; kept `[project.optional-dependencies].dev` (`pytest`, `httpx`, `ruff`) and `[tool.setuptools.packages.find]` (`include = ["app*"]`, `exclude = ["alembic*", "tests*"]`) unchanged.
+  - `PROJECT_REVIEW.md`: Cumulative update.
+  - `uv.lock`: Not committed/kept (removed the temporary lockfile generated during local `uv sync` testing).
+- **Verification Results:**
+  - `uv build --wheel` (Python `3.12.15`): exit `0`, built `acadly_backend-0.1.0-py3-none-any.whl`
+  - Clean Python `3.12.15` temp venv `uv sync --active --no-dev --no-editable`: exit `0`, resolved `61` / installed `52` packages
+  - All 17 runtime imports + `from app.main import app`: **`CLEAN_ENV_ALL_IMPORTS_OK= Acadly API`** (exit `0`)
+  - `alembic heads` (in clean venv): `0016_phase14_reviews_and_ratings (head)`
+  - `ruff check .`: **`All checks passed!`**
+  - `pytest -q`: **`98 passed, 13 skipped, 1 warning in 104.20s (0:01:44)`**
+  - Frontend checks: Not run (zero frontend files modified).
+- **Remaining limitation:** No `uv.lock` is checked in; if Vercel explicitly requires `--locked`, generate and commit `backend/uv.lock` via `uv lock` in a dedicated commit. No `.env` edits, migrations, Git operations, or deployments were performed.
+
+---
+
+## Vercel `backend/uv.lock` Generation & Locked Sync Verification
+- **Files changed:**
+  - `backend/uv.lock` (new — generated from `backend/pyproject.toml` with CPython `3.12.15`, `61` packages resolved)
+  - `PROJECT_REVIEW.md` (cumulative update)
+- **Verification commands & exact results:**
+  - `uv lock --python 3.12` → exit `0` (`Resolved 61 packages in 709ms`)
+  - `uv lock --check` → exit `0` (`Resolved 61 packages in 73ms`)
+  - `uv sync --active --no-dev --link-mode hardlink --locked --no-editable` (clean temp Python `3.12.15` venv) → **exit `0`** (`Installed 52 packages in 3.38s`)
+  - All 17 runtime imports + `from app.main import app` → **`CLEAN/LOCKED_ENV_ALL_IMPORTS_OK= Acadly API`**, exit `0`
+  - `alembic heads` (inside locked clean venv) → `0016_phase14_reviews_and_ratings (head)`, exit `0`
+  - `ruff check .` → **`All checks passed!`**
+  - `pytest -q` → **`98 passed, 13 skipped, 1 warning in 97.51s (0:01:37)`**
+- No application code, `.env`, secrets, database configuration, migrations, Git state, or deployments were modified.
